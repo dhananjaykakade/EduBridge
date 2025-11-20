@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server"
 import { GoogleGenerativeAI } from "@google/generative-ai"
+import Groq from "groq-sdk"
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "")
+const groq = new Groq({ apiKey: process.env.GROQ_API_KEY || "" })
 
 export async function POST(req: Request) {
   try {
-    const { message, subject,fullName } = await req.json()
+    const { message, subject, fullName } = await req.json()
 
     // ✅ Basic input validation
     if (!message || !message.trim()) {
@@ -26,16 +28,34 @@ export async function POST(req: Request) {
       })
     }
 
-    // ✅ Use Gemini
-    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" })
-
-
-    const chat = model.startChat()
-
     const prompt = `Subject: ${subject}\n Student asked: ${message}\n\nPlease respond in a clear, helpful way. ${fullName ? `The student's name is ${fullName}.` : ""} Keep the response concise and focused on the subject.`
 
-    const result = await chat.sendMessage(prompt)
-    const aiResponse = result.response.text()
+    let aiResponse: string
+
+    try {
+      // ✅ Try Gemini first
+      const model = genAI.getGenerativeModel({ model: "gemini-pro" })
+      const chat = model.startChat()
+      const result = await chat.sendMessage(prompt)
+      aiResponse = result.response.text()
+    } catch (geminiError) {
+      console.warn("Gemini API failed, falling back to Groq:", geminiError)
+
+      // ✅ Fallback to Groq
+      const groqResponse = await groq.chat.completions.create({
+        messages: [
+          {
+            role: "user",
+            content: prompt,
+          },
+        ],
+        model: "llama-3.3-70b-versatile",
+        temperature: 0.7,
+        max_tokens: 1024,
+      })
+
+      aiResponse = groqResponse.choices[0]?.message?.content || "I couldn't generate a response. Please try again."
+    }
 
     return NextResponse.json({
       response: aiResponse,

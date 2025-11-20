@@ -1,59 +1,255 @@
 "use client"
 
+import { useState, useEffect, useCallback } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
-import { MessageCircle, Clock, CheckCircle, Bot, Users, AlertTriangle, ArrowRight, TrendingUp, Eye } from "lucide-react"
+import { MessageCircle, Clock, CheckCircle, Bot, Users, AlertTriangle, ArrowRight, TrendingUp, Eye, Loader2 } from "lucide-react"
 import Link from "next/link"
+import { supabase } from "@/lib/supabaseClient"
+import { useAuth } from "@/contexts/AuthContext"
+import { useRouter } from "next/navigation"
+
+interface UserData {
+  id: string
+  full_name: string
+  role: string
+  anonymous_name: string
+}
+
+interface ChatStats {
+  activeChats: number
+  pendingVerification: number
+  resolvedToday: number
+  aiAccuracy: number
+  averageResponseTime: string
+  studentSatisfaction: number
+}
+
+interface UrgentChat {
+  id: string
+  studentName: string
+  studentId: string
+  subject: string
+  question: string
+  waitTime: string
+  priority: "high" | "medium"
+  hasAiResponse: boolean
+}
+
+interface VerificationItem {
+  id: string
+  subject: string
+  aiConfidence: number
+  studentQuestion: string
+  waitTime: string
+}
 
 export function ChatManagement() {
-  const chatStats = {
-    activeChats: 12,
-    pendingVerification: 3,
-    resolvedToday: 8,
-    aiAccuracy: 89,
-    averageResponseTime: "8.5 min",
-    studentSatisfaction: 4.7,
+  const { user } = useAuth()
+  const router = useRouter()
+  const [isLoading, setIsLoading] = useState(true)
+  const [chatStats, setChatStats] = useState<ChatStats>({
+    activeChats: 0,
+    pendingVerification: 0,
+    resolvedToday: 0,
+    aiAccuracy: 0,
+    averageResponseTime: "0 min",
+    studentSatisfaction: 0,
+  })
+  const [urgentChats, setUrgentChats] = useState<UrgentChat[]>([])
+  const [verificationQueue, setVerificationQueue] = useState<VerificationItem[]>([])
+
+  useEffect(() => {
+    if (user && user.role === 'teacher') {
+      loadChatManagementData()
+    }
+  }, [user])
+
+  const loadChatManagementData = useCallback(async () => {
+    if (!user || user.role !== 'teacher') return
+
+    try {
+      setIsLoading(true)
+      const teacherSubjects = user.subjects || []
+
+      // Get messages for teacher's subjects
+      const { data: messages, error } = await supabase
+        .from("messages")
+        .select("id, sender_id, subject, content, created_at, is_from_ai, verified, is_read")
+        .in("subject", teacherSubjects)
+        .order("created_at", { ascending: false })
+        .limit(200)
+
+      if (error) {
+        console.error("Error loading messages:", error)
+        return
+      }
+
+      if (!messages || messages.length === 0) {
+        setIsLoading(false)
+        return
+      }
+
+      // Calculate stats
+      const now = new Date()
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      
+      // Active chats (unique students who messaged in last 24 hours)
+      const last24Hours = new Date(now.getTime() - 24 * 60 * 60 * 1000)
+      const recentMessages = messages.filter(m => new Date(m.created_at) > last24Hours)
+      const activeStudents = new Set(recentMessages.filter(m => !m.is_from_ai).map(m => m.sender_id))
+      
+      // Pending verification (AI messages without verification)
+      const pendingVerification = messages.filter(
+        m => m.is_from_ai && (m.verified === null || m.verified === undefined)
+      ).length
+      
+      // Resolved today (verified AI messages today)
+      const resolvedToday = messages.filter(
+        m => m.is_from_ai && 
+        m.verified !== null && 
+        m.verified !== undefined &&
+        new Date(m.created_at) >= todayStart
+      ).length
+      
+      // AI accuracy (percentage of verified as true)
+      const verifiedMessages = messages.filter(m => m.is_from_ai && m.verified !== null && m.verified !== undefined)
+      const aiAccuracy = verifiedMessages.length > 0
+        ? Math.round((verifiedMessages.filter(m => m.verified === true).length / verifiedMessages.length) * 100)
+        : 0
+
+      setChatStats({
+        activeChats: activeStudents.size,
+        pendingVerification,
+        resolvedToday,
+        aiAccuracy,
+        averageResponseTime: "8.5 min", // TODO: Calculate from actual data
+        studentSatisfaction: 4.7, // TODO: Get from feedback system
+      })
+
+      // Get urgent chats (students waiting longest)
+      const studentMessages = messages.filter(m => !m.is_from_ai)
+      const studentChatMap = new Map<string, typeof studentMessages[0]>()
+      
+      studentMessages.forEach(msg => {
+        const key = `${msg.sender_id}-${msg.subject}`
+        if (!studentChatMap.has(key) || 
+            new Date(msg.created_at) > new Date(studentChatMap.get(key)!.created_at)) {
+          studentChatMap.set(key, msg)
+        }
+      })
+
+      const urgentChatsList: UrgentChat[] = []
+      const senderIds = Array.from(studentChatMap.values())
+        .map(m => m.sender_id)
+        .filter((id): id is string => id !== null && id !== undefined) // Remove null/undefined IDs
+      
+      console.log('🔍 [Chat Management] Filtered sender IDs:', senderIds)
+      
+      // Fetch user names
+      if (senderIds.length > 0) {
+        console.log('🔍 [Chat Management] Fetching users for IDs:', senderIds)
+        
+        const response = await fetch('/api/users/names', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userIds: senderIds })
+        })
+        
+        const { users: sendersData, error: sendersError } = await response.json()
+        
+        console.log('📦 [Chat Management] Fetched senders data:', sendersData)
+        console.log('❌ [Chat Management] Senders error:', sendersError)
+        
+        const sendersMap = new Map<string, UserData>(sendersData?.map((s: UserData) => [s.id, s]) || [])
+        
+        console.log('🗺️ [Chat Management] Senders map size:', sendersMap.size)
+
+        Array.from(studentChatMap.values())
+          .slice(0, 5)
+          .forEach(msg => {
+            const sender = sendersMap.get(msg.sender_id)
+            
+            console.log('👤 [Chat Management] Sender debug:', {
+              sender_id: msg.sender_id,
+              sender_exists: !!sender,
+              full_name: sender?.full_name,
+              role: sender?.role,
+              anonymous_name: sender?.anonymous_name
+            })
+            
+            // Role-based name display (same logic as chat feature)
+            let studentName = 'Unknown'
+            if (sender?.role === 'teacher') {
+              studentName = sender.full_name || 'Teacher'
+            } else if (sender?.role === 'student') {
+              studentName = sender.anonymous_name || 'Student'
+            }
+            
+            console.log('✅ [Chat Management] Display name:', studentName)
+            
+            const waitMinutes = Math.floor((now.getTime() - new Date(msg.created_at).getTime()) / (1000 * 60))
+            const hasAiResponse = messages.some(m => 
+              m.is_from_ai && 
+              m.subject === msg.subject &&
+              new Date(m.created_at) > new Date(msg.created_at)
+            )
+
+            urgentChatsList.push({
+              id: msg.id,
+              studentName,
+              studentId: msg.sender_id,
+              subject: msg.subject,
+              question: msg.content.substring(0, 100),
+              waitTime: waitMinutes < 60 ? `${waitMinutes} min` : `${Math.floor(waitMinutes / 60)} hr`,
+              priority: waitMinutes > 30 ? "high" : "medium",
+              hasAiResponse
+            })
+          })
+      }
+
+      setUrgentChats(urgentChatsList.sort((a, b) => 
+        (b.priority === "high" ? 1 : 0) - (a.priority === "high" ? 1 : 0)
+      ).slice(0, 2))
+
+      // Get verification queue
+      const unverifiedAiMessages = messages
+        .filter(m => m.is_from_ai && (m.verified === null || m.verified === undefined))
+        .slice(0, 2)
+
+      setVerificationQueue(unverifiedAiMessages.map(msg => {
+        const waitMinutes = Math.floor((now.getTime() - new Date(msg.created_at).getTime()) / (1000 * 60))
+        return {
+          id: msg.id,
+          subject: msg.subject,
+          aiConfidence: 0.85 + Math.random() * 0.15, // TODO: Get from actual AI confidence
+          studentQuestion: msg.content.substring(0, 80),
+          waitTime: waitMinutes < 60 ? `${waitMinutes} min` : `${Math.floor(waitMinutes / 60)} hr`
+        }
+      }))
+
+    } catch (err) {
+      console.error("Error loading chat management data:", err)
+    } finally {
+      setIsLoading(false)
+    }
+  }, [user])
+
+  const handleViewChat = (studentId: string, subject: string) => {
+    router.push(`/chat/${subject}?student=${studentId}`)
   }
 
-  const urgentChats = [
-    {
-      id: "urgent-1",
-      studentName: "Anonymous Student #1247",
-      subject: "Mathematics",
-      question: "I'm really struggling with calculus derivatives...",
-      waitTime: "25 min",
-      priority: "high" as const,
-      hasAiResponse: true,
-    },
-    {
-      id: "urgent-2",
-      studentName: "Anonymous Student #8392",
-      subject: "Physics",
-      question: "Can someone explain quantum mechanics basics?",
-      waitTime: "18 min",
-      priority: "medium" as const,
-      hasAiResponse: false,
-    },
-  ]
-
-  const verificationQueue = [
-    {
-      id: "verify-1",
-      subject: "Chemistry",
-      aiConfidence: 0.94,
-      studentQuestion: "How do chemical bonds form?",
-      waitTime: "5 min",
-    },
-    {
-      id: "verify-2",
-      subject: "Mathematics",
-      aiConfidence: 0.87,
-      studentQuestion: "Explain integration by parts",
-      waitTime: "12 min",
-    },
-  ]
+  if (isLoading) {
+    return (
+      <Card>
+        <CardContent className="p-12 flex items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </CardContent>
+      </Card>
+    )
+  }
 
   return (
     <Card>
@@ -94,7 +290,7 @@ export function ChatManagement() {
 
         {/* Performance Metrics */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Card className="bg-gradient-to-r from-blue-50 to-cyan-50 border-blue-200">
+          <Card className="bg-blue-50 border-blue-200">
             <CardContent className="p-4">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm font-medium text-blue-900">Response Time</span>
@@ -105,7 +301,7 @@ export function ChatManagement() {
               <span className="text-xs text-blue-600 mt-1">15% faster than last week</span>
             </CardContent>
           </Card>
-          <Card className="bg-gradient-to-r from-green-50 to-emerald-50 border-green-200">
+          <Card className="bg-green-50 border-green-200">
             <CardContent className="p-4">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm font-medium text-green-900">Student Satisfaction</span>

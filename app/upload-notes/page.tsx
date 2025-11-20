@@ -374,7 +374,7 @@ console.log("Fetched token:", token)
       <div className="max-w-6xl mx-auto p-4 pt-8">
         {/* Header */}
         <div className="mb-8 text-center">
-          <h1 className="text-3xl font-bold mb-2 bg-gradient-to-r from-primary to-purple-600 bg-clip-text text-transparent">
+          <h1 className="text-3xl font-bold mb-2 text-primary">
             Study Notes Repository
           </h1>
           <p className="text-muted-foreground max-w-2xl mx-auto">
@@ -456,7 +456,7 @@ console.log("Fetched token:", token)
                       </Button>
                     )}
                     
-                    <div className="h-32 bg-gradient-to-r from-blue-50 to-purple-50 relative overflow-hidden">
+                    <div className="h-32 bg-blue-50 relative overflow-hidden">
                       {note.thumbnail_url ? (
                         <img 
                           src={note.thumbnail_url} 

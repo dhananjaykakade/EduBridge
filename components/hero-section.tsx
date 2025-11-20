@@ -18,7 +18,7 @@ export function HeroSection() {
         {/* Main Headline */}
         <h1 className="text-4xl sm:text-5xl lg:text-6xl font-heading font-bold leading-tight mb-6">
           Bridging the gap between{" "}
-          <span className="text-transparent bg-gradient-to-r from-primary to-accent bg-clip-text">
+          <span className="text-primary">
             students and teachers
           </span>
         </h1>

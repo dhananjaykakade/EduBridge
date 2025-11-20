@@ -9,42 +9,42 @@ export function StudentActions() {
       title: "Ask Question",
       description: "Get help from teachers",
       icon: MessageCircle,
-      color: "bg-primary/10 text-primary border-primary/20",
+      isPrimary: true,
       href: "/chat/maths",
     },
     {
       title: "AI Study Assistant",
       description: "Practice with AI tutor",
       icon: Bot,
-      color: "bg-blue-500/10 text-blue-500 border-blue-500/20",
+      isPrimary: false,
       href: "/chat?type=ai",
     },
     {
       title: "Browse Notes",
       description: "Access study materials",
       icon: BookOpen,
-      color: "bg-green-500/10 text-green-500 border-green-500/20",
+      isPrimary: false,
       href: "/notes",
     },
     {
       title: "Practice Flashcards",
       description: "Review and memorize",
       icon: Zap,
-      color: "bg-accent/10 text-accent border-accent/20",
+      isPrimary: false,
       href: "/flashcards",
     },
     {
       title: "Find Study Groups",
       description: "Connect with peers",
       icon: Users,
-      color: "bg-purple-500/10 text-purple-500 border-purple-500/20",
+      isPrimary: false,
       href: "/study-groups",
     },
     {
       title: "Set Goals",
       description: "Track your progress",
       icon: Target,
-      color: "bg-orange-500/10 text-orange-500 border-orange-500/20",
+      isPrimary: false,
       href: "/goals",
     },
   ]
@@ -54,14 +54,21 @@ export function StudentActions() {
       <CardHeader>
         <CardTitle className="text-lg font-heading">Quick Actions</CardTitle>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="space-y-2 ">
         {actions.map((action) => (
           <Link key={action.title} href={action.href}>
-            <Button variant="outline" className={`w-full justify-start h-auto p-4 ${action.color}`}>
-              <action.icon className="mr-3 h-5 w-5" />
-              <div className="text-left">
-                <div className="font-medium">{action.title}</div>
-                <div className="text-xs opacity-70">{action.description}</div>
+            <Button 
+              variant={action.isPrimary ? "default" : "ghost"} 
+              className={`w-full justify-start mb-2 p-6 transition-all duration-200 md:hover:scale-[1.01] border-2 border-muted ${
+                action.isPrimary 
+                  ? "bg-primary hover:bg-primary/90" 
+                  : "bg-muted/40 hover:bg-muted/70"
+              }`}
+            >
+              <action.icon className="h-4 w-4 flex-shrink-0" />
+              <div className="text-left space-y-0.5 min-w-0 flex-1">
+                <div className="font-medium text-sm leading-tight">{action.title}</div>
+                <div className="text-xs opacity-70 leading-tight">{action.description}</div>
               </div>
             </Button>
           </Link>

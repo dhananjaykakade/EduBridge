@@ -146,7 +146,7 @@ if(loading){
             </div>
           </div>
 
-          <VerificationAlerts />
+          {/* <VerificationAlerts /> */}
 
           <div className="grid gap-6 lg:grid-cols-3">
             {/* Left Column - Main Content */}
@@ -157,7 +157,7 @@ if(loading){
               <ChatManagement  />
 
               {/* Recent Questions */}
-              <RecentQuestions/>
+              {/* <RecentQuestions/> */}
 
               {/* Student Engagement */}
               <StudentEngagement  />

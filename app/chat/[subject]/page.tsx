@@ -8,6 +8,21 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Send, Bot, User, MessageCircle, Edit, Check, X, Loader2 } from "lucide-react"
 import { useSubjectChat } from "@/hooks/useSubjectChat"
 import { useAuth } from "@/contexts/AuthContext"
+import { MarkdownMessage } from "@/components/markdown-message"
+
+// Utility to format message timestamps
+const formatTime = (timestamp: string | Date | undefined) => {
+  if (!timestamp) return ''
+  const date = new Date(timestamp)
+  const now = new Date()
+  const diffMs = now.getTime() - date.getTime()
+  const diffMins = Math.floor(diffMs / 60000)
+  
+  if (diffMins < 1) return 'Just now'
+  if (diffMins < 60) return `${diffMins}m ago`
+  if (diffMins < 1440) return `${Math.floor(diffMins / 60)}h ago`
+  return date.toLocaleDateString()
+}
 
 interface SubjectChatProps {
   params: Promise<{ subject: string }>
@@ -93,176 +108,282 @@ export default function SubjectChat({ params }: SubjectChatProps) {
 
   if (!resolvedParams) {
     return (
-      <Card className="w-full h-full">
-        <CardContent className="flex items-center justify-center h-64">
-          <Loader2 className="h-8 w-8 animate-spin" />
-        </CardContent>
-      </Card>
+      <div className="flex flex-col w-full h-[calc(100vh-4rem)] border rounded-lg bg-background shadow-sm items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        <p className="text-sm text-muted-foreground mt-2">Loading chat...</p>
+      </div>
     )
   }
 
   if (!user) {
     return (
-      <Card className="w-full h-full">
-        <CardContent className="flex items-center justify-center h-64">
-          <p>Please log in to access the chat.</p>
-        </CardContent>
-      </Card>
+      <div className="flex flex-col w-full h-[calc(100vh-4rem)] border rounded-lg bg-background shadow-sm items-center justify-center">
+        <MessageCircle className="h-12 w-12 text-muted-foreground/30 mb-3" />
+        <p className="text-sm text-muted-foreground">Please log in to access the chat.</p>
+      </div>
     )
   }
 
   return (
-    <Card className="w-full h-full flex flex-col">
-      <CardHeader className="pb-3">
+    <div className="flex flex-col w-full h-[calc(100vh-4rem)] border rounded-lg bg-background shadow-sm">
+      {/* Header */}
+      <div className="px-4 sm:px-6 py-3 border-b bg-background/95 backdrop-blur-md sticky top-0 z-10">
         <div className="flex items-center justify-between">
-          <CardTitle className="text-xl flex items-center gap-2">
-            <MessageCircle className="h-5 w-5" />
-            {resolvedParams.subject} Chat
-            <Badge variant="secondary">
-              {user.role === 'teacher' ? 'Teacher Mode' : 'Student Mode'}
+          <div className="flex items-center gap-2 sm:gap-3">
+            <MessageCircle className="h-5 w-5 text-primary" />
+            <h1 className="text-lg sm:text-xl font-semibold">{resolvedParams.subject} Chat</h1>
+            <Badge variant="secondary" className="text-xs">
+              {user.role === 'teacher' ? 'Teacher' : 'Student'}
             </Badge>
-          </CardTitle>
+          </div>
           {isLoading && (
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
           )}
         </div>
-      </CardHeader>
+      </div>
       
-      <CardContent className="flex-1 overflow-hidden flex flex-col p-0">
+      {/* Content Area */}
+      <div className="flex-1 overflow-hidden flex flex-col">
         {error && (
           <div className="p-4 bg-destructive/10 text-destructive text-sm">
             {error}
           </div>
         )}
         
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div className="flex-1 overflow-y-auto px-3 sm:px-4 py-4 space-y-3">
           {messages.length === 0 && !isLoading ? (
-            <div className="text-center text-muted-foreground py-8">
-              {user.role === 'teacher' 
-                ? 'No messages yet. Students will appear here when they ask questions.' 
-                : 'No messages yet. Start a conversation by asking a question!'}
+            <div className="text-center text-muted-foreground py-12">
+              <MessageCircle className="h-12 w-12 mx-auto mb-3 opacity-20" />
+              <p className="text-sm">
+                {user.role === 'teacher' 
+                  ? 'No messages yet. Students will appear here when they ask questions.' 
+                  : 'No messages yet. Start a conversation by asking a question!'}
+              </p>
             </div>
           ) : (
-            messages.map((message) => (
-              <div
-                key={message.id}
-                className={`flex ${message.sender_id === user.id && !message.is_from_ai ? 'justify-end' : 'justify-start'}`}
-              >
+            messages.map((message, index) => {
+              const isOwnMessage = message.sender_id === user.id && !message.is_from_ai
+              const showAvatar = index === 0 || messages[index - 1].sender_id !== message.sender_id
+              
+              // Normalize verification status - handles boolean, number, string, null
+              const verifiedValue: any = message.verified
+              const verifiedStatus = verifiedValue === true || verifiedValue === 1 || verifiedValue === "true"
+              const rejectedStatus = verifiedValue === false || verifiedValue === 0 || verifiedValue === "false"
+              const isPending = verifiedValue === undefined || verifiedValue === null
+              
+              return (
                 <div
-                  className={`max-w-[85%] sm:max-w-xs lg:max-w-md p-3 rounded-lg ${
-                    message.sender_id === user.id
-                      ? 'bg-primary text-primary-foreground'
-                      : message.is_from_ai
-                      ? 'bg-secondary text-secondary-foreground'
-                      : 'bg-muted text-muted-foreground'
-                  }`}
+                  key={message.id}
+                  className={`flex gap-2 ${isOwnMessage ? 'justify-end' : 'justify-start'} ${showAvatar ? 'mt-4' : 'mt-1'}`}
                 >
-                  <div className="flex items-start gap-2">
-                    <Avatar className="h-6 w-6 mt-0.5">
+                  {/* Avatar for non-own messages */}
+                  {!isOwnMessage && showAvatar && (
+                    <Avatar className="h-7 w-7 mt-0.5 flex-shrink-0">
                       <AvatarFallback className="text-xs">
                         {message.is_from_ai 
-                          ? <Bot className="h-3 w-3" /> 
+                          ? <Bot className="h-3.5 w-3.5" /> 
                           : message.sender_name?.charAt(0) || 'U'
                         }
                       </AvatarFallback>
                     </Avatar>
-                    
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-xs font-medium">
+                  )}
+                  
+                  {/* Spacer for grouped messages */}
+                  {!isOwnMessage && !showAvatar && <div className="w-7 flex-shrink-0" />}
+                  
+                  {/* Message Bubble */}
+                  <div className="flex flex-col max-w-[80%] sm:max-w-sm lg:max-w-md">
+                    {/* Sender name and metadata */}
+                    {showAvatar && (
+                      <div className="flex items-center gap-2 mb-1 px-1">
+                        <span className="text-xs font-medium text-muted-foreground">
                           {message.is_from_ai 
                             ? 'AI Assistant' 
-                            : message.sender_id === user.id 
+                            : isOwnMessage 
                               ? 'You' 
                               : message.sender_name
                           }
                         </span>
-                        {message.verified !== undefined && message.verified !== null && (
+                      </div>
+                    )}
+                    
+                    {/* Verification Badge - Always show for AI messages if verified/rejected */}
+                    {message.is_from_ai && !showAvatar && (verifiedStatus || rejectedStatus) && (
+                      <div className="flex items-center gap-2 mb-1 px-1">
+                        {verifiedStatus ? (
                           <Badge 
                             variant="outline" 
-                            className={`text-xs ${
-                              message.verified 
-                                ? 'text-green-600 border-green-600' 
-                                : 'text-amber-600 border-amber-600'
-                            }`}
+                            className="text-[10px] px-1.5 py-0 h-4 font-semibold text-emerald-700 border-emerald-400 bg-emerald-50 dark:text-emerald-400 dark:border-emerald-500 dark:bg-emerald-950/70"
                           >
-                            {message.verified ? 'Verified' : 'Unverified'}
+                            ✓ Verified
+                          </Badge>
+                        ) : (
+                          <Badge 
+                            variant="outline" 
+                            className="text-[10px] px-1.5 py-0 h-4 font-semibold text-rose-700 border-rose-400 bg-rose-50 dark:text-rose-400 dark:border-rose-500 dark:bg-rose-950/70"
+                          >
+                            ✕ Rejected
                           </Badge>
                         )}
                       </div>
-                      
-                      {editingMessageId === message.id ? (
-                        <div className="space-y-2">
-                          <Input
-                            value={editContent}
-                            onChange={(e) => setEditContent(e.target.value)}
-                            className="bg-background text-foreground"
-                          />
-                          <div className="flex gap-2">
-                            <Button size="sm" onClick={saveEdit}>
-                              <Check className="h-3 w-3 mr-1" />
-                              Save
-                            </Button>
-                            <Button size="sm" variant="outline" onClick={cancelEditing}>
-                              <X className="h-3 w-3 mr-1" />
-                              Cancel
-                            </Button>
+                    )}
+                    
+                    {/* Badge when avatar shows */}
+                    {message.is_from_ai && showAvatar && (verifiedStatus || rejectedStatus) && (
+                      <div className="flex items-center gap-2 mb-1 px-1 -mt-7 ml-auto">
+                        {verifiedStatus ? (
+                          <Badge 
+                            variant="outline" 
+                            className="text-[10px] px-1.5 py-0 h-4 font-semibold text-emerald-700 border-emerald-400 bg-emerald-50 dark:text-emerald-400 dark:border-emerald-500 dark:bg-emerald-950/70"
+                          >
+                            ✓ Verified
+                          </Badge>
+                        ) : (
+                          <Badge 
+                            variant="outline" 
+                            className="text-[10px] px-1.5 py-0 h-4 font-semibold text-rose-700 border-rose-400 bg-rose-50 dark:text-rose-400 dark:border-rose-500 dark:bg-rose-950/70"
+                          >
+                            ✕ Rejected
+                          </Badge>
+                        )}
+                      </div>
+                    )}
+                    
+                    {/* Bubble Container with hover controls */}
+                    <div className="group relative">
+                      <div
+                        className={`px-4 py-2.5 rounded-2xl shadow-sm backdrop-blur-sm transition-all ${
+                          isOwnMessage
+                            ? 'bg-primary/90 text-primary-foreground'
+                            : message.is_from_ai
+                            ? 'bg-secondary/80 text-secondary-foreground'
+                            : 'bg-muted/70 text-foreground'
+                        }`}
+                      >
+                        {editingMessageId === message.id ? (
+                          <div className="space-y-2">
+                            <Input
+                              value={editContent}
+                              onChange={(e) => setEditContent(e.target.value)}
+                              className="bg-background text-foreground rounded-xl"
+                              autoFocus
+                            />
+                            <div className="flex gap-2">
+                              <Button size="sm" onClick={saveEdit} className="h-7 text-xs">
+                                <Check className="h-3 w-3 mr-1" />
+                                Save
+                              </Button>
+                              <Button size="sm" variant="outline" onClick={cancelEditing} className="h-7 text-xs">
+                                <X className="h-3 w-3 mr-1" />
+                                Cancel
+                              </Button>
+                            </div>
                           </div>
+                        ) : (
+                          <>
+                            {message.is_from_ai ? (
+                              <MarkdownMessage 
+                                content={message.corrected_text || message.content}
+                                className="leading-relaxed"
+                              />
+                            ) : (
+                              <p className="text-sm whitespace-pre-wrap leading-relaxed">
+                                {message.corrected_text || message.content}
+                              </p>
+                            )}
+                            
+                            {/* Timestamp */}
+                            <span className="text-[10px] opacity-50 mt-1 block">
+                              {formatTime((message as any).created_at)}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      
+                      {/* Teacher Controls - Hover Only (Desktop) */}
+                      {user.role === 'teacher' && message.is_from_ai && editingMessageId !== message.id && (
+                        <div className="absolute -top-2 right-2 hidden sm:flex gap-1 opacity-0 group-hover:opacity-100 transition-all bg-background/95 backdrop-blur-md rounded-full p-1 shadow-md border">
+                          <Button 
+                            size="icon" 
+                            variant="ghost" 
+                            className="h-6 w-6 hover:bg-blue-100 rounded-full" 
+                            onClick={() => startEditing(message)}
+                            title="Edit"
+                          >
+                            <Edit className="h-3 w-3" />
+                          </Button>
+                          {isPending && (
+                            <>
+                              <Button 
+                                size="icon" 
+                                variant="ghost" 
+                                className="h-6 w-6 hover:bg-green-100 text-green-600 rounded-full" 
+                                onClick={() => approveMessage(message.id)}
+                                title="Approve"
+                              >
+                                <Check className="h-3 w-3" />
+                              </Button>
+                              <Button 
+                                size="icon" 
+                                variant="ghost" 
+                                className="h-6 w-6 hover:bg-red-100 text-red-600 rounded-full" 
+                                onClick={() => rejectMessage(message.id)}
+                                title="Reject"
+                              >
+                                <X className="h-3 w-3" />
+                              </Button>
+                            </>
+                          )}
                         </div>
-                      ) : (
-                        <>
-                          <p className="text-sm whitespace-pre-wrap">
-                            {message.corrected_text || message.content}
-                          </p>
-                          
-                          {user.role === 'teacher' && message.is_from_ai && (
-                            <div className="flex flex-wrap gap-1 sm:gap-2 mt-2">
+                      )}
+                      
+                      {/* Mobile Teacher Controls - Always Visible */}
+                      {user.role === 'teacher' && message.is_from_ai && editingMessageId !== message.id && (
+                        <div className="flex sm:hidden gap-1 mt-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-6 px-2 text-xs rounded-full"
+                            onClick={() => startEditing(message)}
+                          >
+                            <Edit className="h-3 w-3 mr-1" />
+                            Edit
+                          </Button>
+                          {isPending && (
+                            <>
                               <Button
                                 variant="outline"
                                 size="sm"
-                                className="h-6 px-2 text-xs"
-                                onClick={() => startEditing(message)}
+                                className="h-6 px-2 text-xs text-green-600 border-green-600 rounded-full"
+                                onClick={() => approveMessage(message.id)}
                               >
-                                <Edit className="h-3 w-3 mr-1" />
-                                Correct
+                                <Check className="h-3 w-3 mr-1" />
+                                OK
                               </Button>
-                              {(message.verified === undefined || message.verified === null) && (
-                                <>
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-6 px-2 text-xs text-green-600 border-green-600"
-                                    onClick={() => approveMessage(message.id)}
-                                  >
-                                    <Check className="h-3 w-3 mr-1" />
-                                    Approve
-                                  </Button>
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-6 px-2 text-xs text-red-600 border-red-600"
-                                    onClick={() => rejectMessage(message.id)}
-                                  >
-                                    <X className="h-3 w-3 mr-1" />
-                                    Reject
-                                  </Button>
-                                </>
-                              )}
-                            </div>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-6 px-2 text-xs text-red-600 border-red-600 rounded-full"
+                                onClick={() => rejectMessage(message.id)}
+                              >
+                                <X className="h-3 w-3 mr-1" />
+                                No
+                              </Button>
+                            </>
                           )}
-                        </>
+                        </div>
                       )}
                     </div>
                   </div>
                 </div>
-              </div>
-            ))
+              )
+            })
           )}
           <div ref={messagesEndRef} />
         </div>
 
-        <div className="border-t p-4">
-          <div className="flex gap-2">
+        <div className="p-3 sm:p-4 border-t bg-background/70 backdrop-blur-md">
+          <div className="flex items-center gap-2">
             <Input
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -273,17 +394,23 @@ export default function SubjectChat({ params }: SubjectChatProps) {
                   : `Ask a question about ${resolvedParams.subject}...`
               }
               disabled={isLoading}
+              className="rounded-full px-4 py-2 shadow-sm focus-visible:ring-2 focus-visible:ring-primary/50 border-muted-foreground/20"
             />
             <Button 
               onClick={handleSend} 
               disabled={!input.trim() || isLoading}
               size="icon"
+              className="rounded-full h-10 w-10 bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm flex-shrink-0"
             >
-              <Send className="h-4 w-4" />
+              {isLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
             </Button>
           </div>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   )
 }

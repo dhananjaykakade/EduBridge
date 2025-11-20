@@ -94,7 +94,25 @@ export function RegisterForm() {
     name: "",
     email: "",
     password: "",
+    confirmPassword: "",
     subjects: "",
+  })
+
+  // Validation states
+  const [validationErrors, setValidationErrors] = useState({
+    name: "",
+    email: "",
+    password: "",
+    confirmPassword: "",
+    subjects: "",
+  })
+
+  const [touched, setTouched] = useState({
+    name: false,
+    email: false,
+    password: false,
+    confirmPassword: false,
+    subjects: false,
   })
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -164,6 +182,7 @@ export function RegisterForm() {
             name: "",
             email: "",
             password: "",
+            confirmPassword: "",
             subjects: "",
           })
           if (selectedRole === "student") {
@@ -202,9 +221,98 @@ export function RegisterForm() {
   }
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value } = e.target
+    
     setFormData((prev) => ({
       ...prev,
-      [e.target.name]: e.target.value,
+      [name]: value,
+    }))
+
+    // Mark field as touched
+    setTouched((prev) => ({
+      ...prev,
+      [name]: true,
+    }))
+
+    // Validate on keyup
+    validateField(name, value)
+  }
+
+  const validateField = (fieldName: string, value: string) => {
+    let error = ""
+
+    switch (fieldName) {
+      case "name":
+        if (value.trim().length === 0) {
+          error = "Name is required"
+        } else if (value.trim().length < 2) {
+          error = "Name must be at least 2 characters"
+        } else if (value.trim().length > 100) {
+          error = "Name must be less than 100 characters"
+        } else if (!/^[a-zA-Z\s]+$/.test(value)) {
+          error = "Name can only contain letters and spaces"
+        }
+        break
+
+      case "email":
+        if (value.trim().length === 0) {
+          error = "Email is required"
+        } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+          error = "Please enter a valid email address"
+        }
+        break
+
+      case "password":
+        if (value.length === 0) {
+          error = "Password is required"
+        } else if (value.length < 8) {
+          error = "Password must be at least 8 characters"
+        } else if (value.length > 100) {
+          error = "Password must be less than 100 characters"
+        } else if (!/(?=.*[a-z])/.test(value)) {
+          error = "Password must contain at least one lowercase letter"
+        } else if (!/(?=.*[A-Z])/.test(value)) {
+          error = "Password must contain at least one uppercase letter"
+        } else if (!/(?=.*\d)/.test(value)) {
+          error = "Password must contain at least one number"
+        }
+        // Also validate confirm password if it has been touched
+        if (touched.confirmPassword && formData.confirmPassword) {
+          validateField("confirmPassword", formData.confirmPassword)
+        }
+        break
+
+      case "confirmPassword":
+        if (value.length === 0) {
+          error = "Please confirm your password"
+        } else if (value !== formData.password) {
+          error = "Passwords do not match"
+        }
+        break
+
+      case "subjects":
+        if (value.trim().length === 0) {
+          error = "At least one subject is required"
+        } else {
+          const subjects = value.split(',').map(s => s.trim()).filter(s => s.length > 0)
+          if (subjects.length === 0) {
+            error = "At least one subject is required"
+          } else if (subjects.some(s => s.length < 2)) {
+            error = "Each subject must be at least 2 characters"
+          } else if (subjects.some(s => s.length > 50)) {
+            error = "Each subject must be less than 50 characters"
+          } else if (subjects.some(s => /\d/.test(s))) {
+            error = "Subjects cannot contain numbers"
+          } else if (subjects.some(s => !/^[a-zA-Z\s]+$/.test(s))) {
+            error = "Subjects can only contain letters and spaces"
+          }
+        }
+        break
+    }
+
+    setValidationErrors((prev) => ({
+      ...prev,
+      [fieldName]: error,
     }))
   }
 
@@ -282,16 +390,16 @@ export function RegisterForm() {
             className={cn(
               "cursor-pointer transition-all duration-200 hover:shadow-md",
               selectedRole === "teacher"
-                ? "border-accent bg-accent/5 shadow-md"
-                : "border-border hover:border-accent/50",
+                ? "border-primary bg-primary/5 shadow-md"
+                : "border-border hover:border-primary/50",
             )}
             onClick={() => setSelectedRole("teacher")}
           >
             <CardContent className="flex flex-col items-center p-4">
               <GraduationCap
-                className={cn("h-8 w-8 mb-2", selectedRole === "teacher" ? "text-accent" : "text-muted-foreground")}
+                className={cn("h-8 w-8 mb-2", selectedRole === "teacher" ? "text-primary" : "text-muted-foreground")}
               />
-              <span className={cn("font-medium", selectedRole === "teacher" ? "text-accent" : "text-foreground")}>
+              <span className={cn("font-medium", selectedRole === "teacher" ? "text-primary" : "text-foreground")}>
                 Teacher
               </span>
               <span className="text-xs text-muted-foreground text-center mt-1">Help & guide students</span>
@@ -340,9 +448,23 @@ export function RegisterForm() {
             required
             className={cn(
               "bg-background border-border",
-              selectedRole === "student" ? "focus:border-primary" : "focus:border-accent",
+              touched.name && validationErrors.name ? "border-red-500 focus:border-red-500" :
+              touched.name && !validationErrors.name && formData.name ? "border-green-500 focus:border-green-500" :
+              "focus:border-primary"
             )}
           />
+          {touched.name && validationErrors.name && (
+            <p className="text-xs text-red-500 flex items-center gap-1">
+              <AlertCircle className="h-3 w-3" />
+              {validationErrors.name}
+            </p>
+          )}
+          {touched.name && !validationErrors.name && formData.name && (
+            <p className="text-xs text-green-600 flex items-center gap-1">
+              <CheckCircle className="h-3 w-3" />
+              Looks good!
+            </p>
+          )}
           {selectedRole === "student" && (
             <p className="text-xs text-muted-foreground">
               Your real name is kept private and only used for account verification.
@@ -362,9 +484,23 @@ export function RegisterForm() {
             required
             className={cn(
               "bg-background border-border",
-              selectedRole === "student" ? "focus:border-primary" : "focus:border-accent",
+              touched.email && validationErrors.email ? "border-red-500 focus:border-red-500" :
+              touched.email && !validationErrors.email && formData.email ? "border-green-500 focus:border-green-500" :
+              "focus:border-primary"
             )}
           />
+          {touched.email && validationErrors.email && (
+            <p className="text-xs text-red-500 flex items-center gap-1">
+              <AlertCircle className="h-3 w-3" />
+              {validationErrors.email}
+            </p>
+          )}
+          {touched.email && !validationErrors.email && formData.email && (
+            <p className="text-xs text-green-600 flex items-center gap-1">
+              <CheckCircle className="h-3 w-3" />
+              Valid email address
+            </p>
+          )}
         </div>
 
 <div className="space-y-2">
@@ -381,9 +517,23 @@ export function RegisterForm() {
     required
     className={cn(
       "bg-background border-border",
-      selectedRole === "student" ? "focus:border-primary" : "focus:border-accent",
+      touched.subjects && validationErrors.subjects ? "border-red-500 focus:border-red-500" :
+      touched.subjects && !validationErrors.subjects && formData.subjects ? "border-green-500 focus:border-green-500" :
+      "focus:border-primary"
     )}
   />
+  {touched.subjects && validationErrors.subjects && (
+    <p className="text-xs text-red-500 flex items-center gap-1">
+      <AlertCircle className="h-3 w-3" />
+      {validationErrors.subjects}
+    </p>
+  )}
+  {touched.subjects && !validationErrors.subjects && formData.subjects && (
+    <p className="text-xs text-green-600 flex items-center gap-1">
+      <CheckCircle className="h-3 w-3" />
+      {formData.subjects.split(',').map(s => s.trim()).filter(s => s.length > 0).length} subject(s) added
+    </p>
+  )}
   <p className="text-xs text-muted-foreground">
     Separate multiple subjects with commas (e.g., "Mathematics, Physics, Chemistry")
   </p>
@@ -402,7 +552,9 @@ export function RegisterForm() {
               required
               className={cn(
                 "bg-background border-border pr-10",
-                selectedRole === "student" ? "focus:border-primary" : "focus:border-accent",
+                touched.password && validationErrors.password ? "border-red-500 focus:border-red-500" :
+                touched.password && !validationErrors.password && formData.password ? "border-green-500 focus:border-green-500" :
+                "focus:border-primary"
               )}
             />
             <Button
@@ -419,12 +571,101 @@ export function RegisterForm() {
               )}
             </Button>
           </div>
+          {touched.password && validationErrors.password && (
+            <p className="text-xs text-red-500 flex items-center gap-1">
+              <AlertCircle className="h-3 w-3" />
+              {validationErrors.password}
+            </p>
+          )}
+          {touched.password && !validationErrors.password && formData.password && (
+            <p className="text-xs text-green-600 flex items-center gap-1">
+              <CheckCircle className="h-3 w-3" />
+              Strong password
+            </p>
+          )}
+          {touched.password && formData.password && (
+            <div className="space-y-1 mt-2">
+              <div className="flex items-center gap-2 text-xs">
+                <div className={cn(
+                  "h-1 w-full rounded-full",
+                  formData.password.length >= 8 ? "bg-green-500" : "bg-gray-200"
+                )} />
+                <span className={formData.password.length >= 8 ? "text-green-600" : "text-muted-foreground"}>
+                  8+ chars
+                </span>
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <div className={cn(
+                  "h-1 w-full rounded-full",
+                  /(?=.*[a-z])(?=.*[A-Z])/.test(formData.password) ? "bg-green-500" : "bg-gray-200"
+                )} />
+                <span className={/(?=.*[a-z])(?=.*[A-Z])/.test(formData.password) ? "text-green-600" : "text-muted-foreground"}>
+                  Upper & lower case
+                </span>
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <div className={cn(
+                  "h-1 w-full rounded-full",
+                  /(?=.*\d)/.test(formData.password) ? "bg-green-500" : "bg-gray-200"
+                )} />
+                <span className={/(?=.*\d)/.test(formData.password) ? "text-green-600" : "text-muted-foreground"}>
+                  Number
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="confirmPassword">Confirm Password</Label>
+          <div className="relative">
+            <Input
+              id="confirmPassword"
+              name="confirmPassword"
+              type={showPassword ? "text" : "password"}
+              placeholder="Confirm your password"
+              value={formData.confirmPassword}
+              onChange={handleChange}
+              required
+              className={cn(
+                "bg-background border-border pr-10",
+                touched.confirmPassword && validationErrors.confirmPassword ? "border-red-500 focus:border-red-500" :
+                touched.confirmPassword && !validationErrors.confirmPassword && formData.confirmPassword ? "border-green-500 focus:border-green-500" :
+                "focus:border-primary"
+              )}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+              onClick={() => setShowPassword(!showPassword)}
+            >
+              {showPassword ? (
+                <EyeOff className="h-4 w-4 text-muted-foreground" />
+              ) : (
+                <Eye className="h-4 w-4 text-muted-foreground" />
+              )}
+            </Button>
+          </div>
+          {touched.confirmPassword && validationErrors.confirmPassword && (
+            <p className="text-xs text-red-500 flex items-center gap-1">
+              <AlertCircle className="h-3 w-3" />
+              {validationErrors.confirmPassword}
+            </p>
+          )}
+          {touched.confirmPassword && !validationErrors.confirmPassword && formData.confirmPassword && (
+            <p className="text-xs text-green-600 flex items-center gap-1">
+              <CheckCircle className="h-3 w-3" />
+              Passwords match
+            </p>
+          )}
         </div>
 
         {/* Submit Button */}
         <Button
           type="submit"
-          className={cn("w-full", selectedRole === "teacher" && "bg-accent hover:bg-accent/90")}
+          className="w-full"
           disabled={isLoading}
         >
           {isLoading ? (

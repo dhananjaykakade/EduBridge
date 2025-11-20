@@ -74,37 +74,71 @@ export function useSubjectChat({
         setIsLoading(true)
         setError(null)
         
-        console.log(`Loading messages for subject: ${subject}, userId: ${userId}`)
-        
-        // Filter messages where user is either sender or receiver, or it's a public message (no receiver_id)
-        const { data, error } = await supabase
+        // First, get messages
+        const { data: messagesData, error: messagesError } = await supabase
           .from("messages")
-          .select(`
-            *,
-            sender:users!sender_id(id, full_name, role, anonymous_name),
-            receiver:users!receiver_id(id, full_name, role, anonymous_name)
-          `)
+          .select("*")
           .eq("subject", subject)
           .or(`sender_id.eq.${userId},receiver_id.eq.${userId},receiver_id.is.null`)
           .order("created_at", { ascending: true })
 
-        if (error) {
-          console.error("Error loading messages:", error)
-          setError(error.message)
+        if (messagesError) {
+          console.error("Error loading messages:", messagesError)
+          setError(messagesError.message)
           return
         }
 
-        if (data) {
-          console.log(`Loaded ${data.length} messages for subject: ${subject}`)
-          const formattedMessages = data.map(msg => ({
-            ...msg,
-            sender_name: msg.sender?.full_name || msg.sender?.anonymous_name || (msg.sender?.role === 'teacher' ? 'Teacher' : 'Unknown'),
-            sender_role: msg.sender?.role,
-            receiver_name: msg.receiver?.full_name || msg.receiver?.anonymous_name || null,
-          }))
+        if (messagesData && messagesData.length > 0) {
+          // Get unique sender IDs
+          const senderIds = [...new Set(messagesData.map(m => m.sender_id).filter(Boolean))]
+          
+          console.log('Fetching users for IDs:', senderIds)
+          
+          // Fetch senders via API (bypasses RLS)
+          const response = await fetch('/api/users/names', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userIds: senderIds })
+          })
+          
+          const { users: sendersData, error: sendersError } = await response.json()
+          
+          console.log('Fetched senders data:', sendersData)
+          console.log('Senders error:', sendersError)
+          
+          // Create a map for quick lookup
+          const sendersMap = new Map(sendersData?.map((s: any) => [s.id, s]) || [])
+          
+          const formattedMessages = messagesData.map(msg => {
+            const sender = sendersMap.get(msg.sender_id)
+            
+            console.log('Sender debug:', {
+              sender_id: msg.sender_id,
+              full_name: sender?.full_name,
+              role: sender?.role,
+              anonymous_name: sender?.anonymous_name
+            })
+            
+            // Role-based name display
+            let displayName = 'Unknown'
+            
+            if (sender?.role === 'teacher') {
+              displayName = sender.full_name || 'Teacher'
+            } else if (sender?.role === 'student') {
+              displayName = sender.anonymous_name || 'Student'
+            }
+            
+            console.log('→ Display name:', displayName)
+            
+            return {
+              ...msg,
+              sender_name: displayName,
+              sender_role: sender?.role,
+              receiver_name: null,
+            }
+          })
           setMessages(formattedMessages)
         } else {
-          console.log(`No messages found for subject: ${subject}`)
           setMessages([])
         }
       } catch (err) {
@@ -121,8 +155,6 @@ export function useSubjectChat({
   // Subscribe to realtime updates
   useEffect(() => {
     if (!subject || !userId) return
-
-    console.log(`Setting up realtime subscription for subject: ${subject}`)
     
     const channel = supabase
       .channel(`messages-${subject}-${userId}`)
@@ -135,40 +167,42 @@ export function useSubjectChat({
           filter: `subject=eq.${subject}` 
         },
         async (payload) => {
-          console.log('New message received via realtime:', payload.new)
-          
           // Only process messages that are relevant to this user
           const message = payload.new as ChatMessage;
           const isRelevant = message.sender_id === userId || 
                            message.receiver_id === userId || 
                            message.receiver_id === null; // Public messages
           
-          if (!isRelevant) {
-            console.log('Message not relevant to current user, skipping')
-            return;
-          }
+          if (!isRelevant) return;
           
-          // Fetch sender details for the new message
-          const { data: senderData } = await supabase
-            .from('users')
-            .select('full_name, role, anonymous_name')
-            .eq('id', payload.new.sender_id)
-            .single()
+          // Fetch sender details via API (bypasses RLS)
+          const response = await fetch('/api/users/names', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userIds: [payload.new.sender_id] })
+          })
+          
+          const { users } = await response.json()
+          const senderData = users?.[0]
+          
+          // Role-based name display
+          let displayName = 'Unknown'
+          if (senderData?.role === 'teacher') {
+            displayName = senderData?.full_name || 'Teacher'
+          } else if (senderData?.role === 'student') {
+            displayName = senderData?.anonymous_name || 'Student'
+          }
             
           const newMessage = {
             ...payload.new as ChatMessage,
-            sender_name: senderData?.full_name || senderData?.anonymous_name || (senderData?.role === 'teacher' ? 'Teacher' : 'Unknown'),
+            sender_name: displayName,
             sender_role: senderData?.role,
           }
           
           setMessages((prev) => {
             // Check if message already exists to prevent duplicates
             const exists = prev.some(m => m.id === newMessage.id)
-            if (exists) {
-              console.log('Message already exists, skipping duplicate')
-              return prev
-            }
-            console.log('Adding new message to state')
+            if (exists) return prev
             return [...prev, newMessage]
           })
         }
@@ -182,18 +216,29 @@ export function useSubjectChat({
           filter: `subject=eq.${subject}` 
         },
         (payload) => {
-          console.log('Message updated via realtime:', payload.new)
+          const updatedMessage = payload.new as ChatMessage
+          
           setMessages((prev) =>
-            prev.map((m) => 
-              m.id === payload.new.id ? { ...m, ...payload.new as ChatMessage } : m
-            )
+            prev.map((m) => {
+              if (m.id === updatedMessage.id) {
+                // Merge all fields to ensure verified status is updated
+                return {
+                  ...m,
+                  ...updatedMessage,
+                  // Preserve sender details from initial load
+                  sender_name: m.sender_name,
+                  sender_role: m.sender_role,
+                  receiver_name: m.receiver_name,
+                }
+              }
+              return m
+            })
           )
         }
       )
       .subscribe()
 
     return () => {
-      console.log(`Cleaning up realtime subscription for subject: ${subject}`)
       supabase.removeChannel(channel)
     }
   }, [subject, userId])
@@ -295,6 +340,22 @@ export function useSubjectChat({
   // Teacher verifies/corrects message
   const verifyMessage = useCallback(async (messageId: string, verified: boolean, correctedText?: string) => {
     try {
+      // Optimistic update - immediately update UI
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (m.id === messageId) {
+            return {
+              ...m,
+              verified,
+              content: correctedText?.trim() || m.content,
+              corrected_text: correctedText?.trim() || m.corrected_text,
+              updated_at: new Date().toISOString(),
+            }
+          }
+          return m
+        })
+      )
+      
       const updateData: any = {
         verified,
         updated_at: new Date().toISOString(),
@@ -303,16 +364,33 @@ export function useSubjectChat({
       // If corrected text is provided, update the main content column
       if (correctedText && correctedText.trim()) {
         updateData.content = correctedText.trim()
+        updateData.corrected_text = correctedText.trim()
       }
       
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("messages")
         .update(updateData)
         .eq("id", messageId)
+        .select()
+        .single()
 
       if (error) {
         setError(error.message)
         console.error("Verify failed:", error)
+        // Rollback optimistic update on error
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (m.id === messageId) {
+              return {
+                ...m,
+                verified: !verified,
+              }
+            }
+            return m
+          })
+        )
+      } else {
+        // Success - optimistic update already applied
       }
     } catch (err) {
       setError('Failed to verify message')

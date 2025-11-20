@@ -33,7 +33,7 @@ export default function StudentDashboard() {
           <p className="text-muted-foreground">Ready to continue your learning journey today?</p>
         </div>
 
-        <ChatNotifications />
+        {/* <ChatNotifications /> */}
 
         <div className="grid gap-6 lg:grid-cols-3">
           {/* Left Column - Main Content */}

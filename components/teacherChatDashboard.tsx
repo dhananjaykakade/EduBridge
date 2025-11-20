@@ -85,36 +85,38 @@ export function TeacherChatDashboard() {
       // Get teacher's subjects
       const teacherSubjects = user.subjects
       
-      // Optimized query: limit results and use more specific filtering
+      // Optimized query: get messages without joins
       const { data: messages, error } = await supabase
         .from("messages")
-        .select(`
-          id,
-          sender_id,
-          receiver_id,
-          content,
-          subject,
-          created_at,
-          is_read,
-          is_from_ai,
-          verified,
-          sender:users!sender_id(full_name, anonymous_name)
-        `)
+        .select("id, sender_id, receiver_id, content, subject, created_at, is_read, is_from_ai, verified")
         .in("subject", teacherSubjects)
         .order("created_at", { ascending: false })
-        .limit(100) as { data: MessageWithSender[] | null, error: any }
-
-        console.log("Loaded messages:", messages) 
+        .limit(100)
 
       if (error) {
         console.error("Error loading messages:", error)
         return
       }
 
-      if (!messages) {
+      if (!messages || messages.length === 0) {
         console.log("No messages found")
+        setChatSessions([])
+        setFilteredSessions([])
         return
       }
+
+      // Get unique sender IDs
+      const senderIds = [...new Set(messages.map(m => m.sender_id).filter(Boolean))]
+      
+      // Fetch user names via API (bypasses RLS)
+      const response = await fetch('/api/users/names', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userIds: senderIds })
+      })
+      
+      const { users: sendersData } = await response.json()
+      const sendersMap = new Map(sendersData?.map((s: any) => [s.id, s]) || [])
 
       // Group messages by student and subject
       const sessions: Record<string, ChatSession> = {}
@@ -124,7 +126,15 @@ export function TeacherChatDashboard() {
         if ((msg.sender_id !== user.id && !msg.is_from_ai) || 
             (msg.receiver_id === user.id)) {
           const key = `${msg.sender_id}-${msg.subject}`
-          const studentName = msg.sender?.full_name || msg.sender?.anonymous_name || 'Unknown'
+          const sender = sendersMap.get(msg.sender_id)
+          
+          // Role-based name display
+          let studentName = 'Unknown'
+          if (sender?.role === 'student') {
+            studentName = sender.anonymous_name || 'Student'
+          } else if (sender?.role === 'teacher') {
+            studentName = sender.full_name || 'Teacher'
+          }
           
           if (!sessions[key] || new Date(msg.created_at) > new Date(sessions[key].last_message_time)) {
             sessions[key] = {
