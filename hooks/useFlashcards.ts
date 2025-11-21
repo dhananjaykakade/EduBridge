@@ -40,12 +40,59 @@ export function useFlashcards(subject?: string) {
     }
   }, [subject])
 
+  const updateCard = useCallback(async (id: string, updates: Partial<DbFlashcard>) => {
+    try {
+      const token = localStorage.getItem('auth_token')
+      if (!token) throw new Error('No auth token')
+
+      const res = await fetch('/api/flashcards', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ id, ...updates })
+      })
+
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Failed to update flashcard')
+
+      // Optimistically update local state
+      setCards(prev => prev.map(c => c.id === id ? { ...c, ...updates } : c))
+      return json.data
+    } catch (e: any) {
+      setError(e.message || 'Failed to update flashcard')
+      throw e
+    }
+  }, [])
+
+  const deleteCard = useCallback(async (id: string) => {
+    try {
+      const token = localStorage.getItem('auth_token')
+      if (!token) throw new Error('No auth token')
+
+      const res = await fetch(`/api/flashcards?id=${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      })
+
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Failed to delete flashcard')
+
+      // Optimistically update local state
+      setCards(prev => prev.filter(c => c.id !== id))
+      return true
+    } catch (e: any) {
+      setError(e.message || 'Failed to delete flashcard')
+      throw e
+    }
+  }, [])
+
   useEffect(() => {
     fetchCards()
   }, [fetchCards])
 
-  // Realtime subscription for inserts/updates for the current user is not filtered on server-side channel,
-  // so we filter by created_by in payload (client will still receive table-wide events unless RLS streaming is configured).
+  // Realtime subscription for inserts/updates
   useEffect(() => {
     const channel = supabase
       .channel('realtime:flashcards')
@@ -74,5 +121,5 @@ export function useFlashcards(subject?: string) {
     }
   }, [])
 
-  return { cards, loading, error, refetch: fetchCards }
+  return { cards, loading, error, refetch: fetchCards, updateCard, deleteCard }
 }

@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Home, MessageCircle, FileText, Brain, User } from "lucide-react"
+import { Home, MessageCircle, FileText, Brain, User, Sparkles } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 export function MobileNav() {
@@ -17,6 +17,7 @@ export function MobileNav() {
       href: userRole === "student" ? "/student-dashboard" : "/teacher-dashboard",
       icon: Home,
     },
+    { name: "Feed", href: "/feed", icon: Sparkles },
     { name: "Chat", href: "/chat", icon: MessageCircle },
     { name: "Notes", href: "/notes", icon: FileText },
     { name: "Flashcards", href: "/flashcards", icon: Brain },

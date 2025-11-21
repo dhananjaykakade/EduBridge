@@ -371,7 +371,7 @@ console.log("Fetched token:", token)
   return (
     <div className="min-h-screen bg-background pb-20 md:pb-0">
       <Navbar/>
-      <div className="max-w-6xl mx-auto p-4 pt-8">
+      <div className="max-w-6xl mx-auto p-4 pt-24 md:pt-28">
         {/* Header */}
         <div className="mb-8 text-center">
           <h1 className="text-3xl font-bold mb-2 text-primary">
@@ -383,11 +383,13 @@ console.log("Fetched token:", token)
         </div>
         {/* Tabs for Browse/Upload */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="mb-8">
-          <TabsList className="grid w-full max-w-md mx-auto grid-cols-2">
+          <TabsList className={`grid w-full max-w-md mx-auto ${user?.role === 'student' ? 'grid-cols-1' : 'grid-cols-2'}`}>
             <TabsTrigger value="browse">Browse Notes</TabsTrigger>
-            <TabsTrigger value="upload" disabled={!user}>
-              Upload Notes
-            </TabsTrigger>
+            {user?.role !== 'student' && (
+              <TabsTrigger value="upload" disabled={!user}>
+                Upload Notes
+              </TabsTrigger>
+            )}
           </TabsList>
 
           {/* Browse Tab Content */}

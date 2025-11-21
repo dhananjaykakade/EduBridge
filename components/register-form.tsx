@@ -95,7 +95,7 @@ export function RegisterForm() {
     email: "",
     password: "",
     confirmPassword: "",
-    subjects: "",
+    subjects: [] as string[],
   })
 
   // Validation states
@@ -131,18 +131,12 @@ export function RegisterForm() {
           await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
         }
 
-        const cleanedSubjects = formData.subjects
-          .split(',')
-          .map(subject => subject.trim())
-          .filter(subject => subject.length > 0)
-          .join(',');
-
         const registrationData = {
           role: selectedRole,
           name: formData.name,
           email: formData.email,
           password: formData.password,
-          subjects: cleanedSubjects,
+          subjects: formData.subjects.join(','),
           ...(selectedRole === "student" && { anonymousName }),
         }
 
@@ -183,7 +177,7 @@ export function RegisterForm() {
             email: "",
             password: "",
             confirmPassword: "",
-            subjects: "",
+            subjects: [],
           })
           if (selectedRole === "student") {
             setAnonymousName(generateAnonymousName())
@@ -291,21 +285,10 @@ export function RegisterForm() {
         break
 
       case "subjects":
-        if (value.trim().length === 0) {
-          error = "At least one subject is required"
-        } else {
-          const subjects = value.split(',').map(s => s.trim()).filter(s => s.length > 0)
-          if (subjects.length === 0) {
-            error = "At least one subject is required"
-          } else if (subjects.some(s => s.length < 2)) {
-            error = "Each subject must be at least 2 characters"
-          } else if (subjects.some(s => s.length > 50)) {
-            error = "Each subject must be less than 50 characters"
-          } else if (subjects.some(s => /\d/.test(s))) {
-            error = "Subjects cannot contain numbers"
-          } else if (subjects.some(s => !/^[a-zA-Z\s]+$/.test(s))) {
-            error = "Subjects can only contain letters and spaces"
-          }
+        if (!Array.isArray(value)) {
+          error = "Invalid subjects data"
+        } else if (value.length === 0) {
+          error = "Please select at least one subject"
         }
         break
     }
@@ -507,35 +490,59 @@ export function RegisterForm() {
   <Label htmlFor="subjects">
     {selectedRole === "student" ? "Subjects You're Studying" : "Subjects You Teach"}
   </Label>
-  <Input
-    id="subjects"
-    name="subjects"
-    type="text"
-    placeholder="e.g., Mathematics, Physics, Chemistry (separate with commas)"
-    value={formData.subjects}
-    onChange={handleChange}
-    required
-    className={cn(
-      "bg-background border-border",
-      touched.subjects && validationErrors.subjects ? "border-red-500 focus:border-red-500" :
-      touched.subjects && !validationErrors.subjects && formData.subjects ? "border-green-500 focus:border-green-500" :
-      "focus:border-primary"
-    )}
-  />
+  <div className="grid grid-cols-2 gap-2 p-3 border rounded-md bg-background">
+    {[
+      "Mathematics", "Physics", "Chemistry", "Biology", "Computer Science",
+      "English", "History", "Geography", "Economics", "Business Studies",
+      "Accountancy", "Political Science", "Psychology", "Sociology", "Philosophy"
+    ].map((subject) => (
+      <label
+        key={subject}
+        className={cn(
+          "flex items-center gap-2 p-2 rounded-md border cursor-pointer transition-all hover:bg-accent/50",
+          formData.subjects.includes(subject) 
+            ? "bg-primary/10 border-primary text-primary font-medium" 
+            : "border-border bg-background"
+        )}
+      >
+        <input
+          type="checkbox"
+          checked={formData.subjects.includes(subject)}
+          onChange={(e) => {
+            const newSubjects = e.target.checked
+              ? [...formData.subjects, subject]
+              : formData.subjects.filter(s => s !== subject)
+            
+            setFormData((prev) => ({
+              ...prev,
+              subjects: newSubjects,
+            }))
+            setTouched((prev) => ({
+              ...prev,
+              subjects: true,
+            }))
+            validateField("subjects", newSubjects)
+          }}
+          className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+        />
+        <span className="text-sm">{subject}</span>
+      </label>
+    ))}
+  </div>
   {touched.subjects && validationErrors.subjects && (
     <p className="text-xs text-red-500 flex items-center gap-1">
       <AlertCircle className="h-3 w-3" />
       {validationErrors.subjects}
     </p>
   )}
-  {touched.subjects && !validationErrors.subjects && formData.subjects && (
+  {touched.subjects && !validationErrors.subjects && formData.subjects.length > 0 && (
     <p className="text-xs text-green-600 flex items-center gap-1">
       <CheckCircle className="h-3 w-3" />
-      {formData.subjects.split(',').map(s => s.trim()).filter(s => s.length > 0).length} subject(s) added
+      {formData.subjects.length} subject{formData.subjects.length !== 1 ? 's' : ''} selected
     </p>
   )}
   <p className="text-xs text-muted-foreground">
-    Separate multiple subjects with commas (e.g., "Mathematics, Physics, Chemistry")
+    Select all subjects that apply (you can choose multiple)
   </p>
 </div>
 

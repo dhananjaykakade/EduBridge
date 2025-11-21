@@ -29,6 +29,7 @@ export function Navbar() {
           name: "Dashboard", 
           href: user.role === "student" ? "/student-dashboard" : "/teacher-dashboard" 
         },
+        ...(user.role === "student" ? [{ name: "Feed", href: "/feed" }] : []),
         { name: "Chat", href: "/chat" },
         { name: "Notes", href: "/upload-notes" },
         { name: "Flashcards", href: "/flashcards" },
