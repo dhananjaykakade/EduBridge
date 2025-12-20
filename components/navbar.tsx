@@ -160,14 +160,6 @@ export function Navbar() {
                         Profile
                       </Link>
                     </DropdownMenuItem>
-                    {user.role === "student" && (
-                      <DropdownMenuItem asChild>
-                        <Link href="/upload-notes" className="cursor-pointer">
-                          <Upload className="mr-2 h-4 w-4" />
-                          Upload Notes
-                        </Link>
-                      </DropdownMenuItem>
-                    )}
                     <DropdownMenuItem asChild>
                       <Link href="/settings" className="cursor-pointer">
                         <Settings className="mr-2 h-4 w-4" />
@@ -263,14 +255,6 @@ export function Navbar() {
                         Profile
                       </Link>
                     </Button>
-                    {user.role === "student" && (
-                      <Button variant="ghost" asChild className="justify-start">
-                        <Link href="/upload-notes" onClick={() => setIsOpen(false)}>
-                          <Upload className="mr-2 h-4 w-4" />
-                          Upload Notes
-                        </Link>
-                      </Button>
-                    )}
                     <Button variant="ghost" asChild className="justify-start">
                       <Link href="/settings" onClick={() => setIsOpen(false)}>
                         <Settings className="mr-2 h-4 w-4" />

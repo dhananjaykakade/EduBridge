@@ -1,9 +1,18 @@
 import Link from "next/link"
+import { Suspense } from "react"
 import { RegisterForm } from "@/components/register-form"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { GraduationCap, ArrowLeft } from "lucide-react"
+import { GraduationCap, ArrowLeft, Loader2 } from "lucide-react"
 import { PublicRoute } from "@/components/auth/PublicRoute"
+
+function RegisterFormFallback() {
+  return (
+    <div className="flex items-center justify-center py-8">
+      <Loader2 className="h-6 w-6 animate-spin text-primary" />
+    </div>
+  )
+}
 
 export default function RegisterPage() {
   return (
@@ -28,7 +37,9 @@ export default function RegisterPage() {
             <CardDescription>Create your account and start learning</CardDescription>
           </CardHeader>
           <CardContent>
-            <RegisterForm />
+            <Suspense fallback={<RegisterFormFallback />}>
+              <RegisterForm />
+            </Suspense>
 
             {/* Login Link */}
             <p className="text-center text-sm text-muted-foreground mt-6">

@@ -66,7 +66,12 @@ export default function FeedPage() {
           if (pageNum === 1) {
             setCards(data.flashcards)
           } else {
-            setCards(prev => [...prev, ...data.flashcards])
+            // Filter out duplicates by checking existing card IDs
+            setCards(prev => {
+              const existingIds = new Set(prev.map(card => card.id))
+              const newCards = data.flashcards.filter((card: Flashcard) => !existingIds.has(card.id))
+              return [...prev, ...newCards]
+            })
           }
         }
       }
@@ -179,20 +184,20 @@ export default function FeedPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background pb-20 md:pb-0">
+    <div className="min-h-screen bg-background pb-20 md:pb-8">
       <MobileNav />
       
-      <div className="max-w-2xl mx-auto p-4 pt-8">
+      <div className="max-w-2xl mx-auto px-3 md:px-4 pt-4 md:pt-8">
         {/* Header */}
-        <div className="flex items-center justify-between mb-6 sticky top-0 bg-background/95 backdrop-blur-sm z-10 py-4">
-          <div className="flex items-center gap-3">
-            <div className="h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center">
-              <Sparkles className="h-6 w-6 text-primary" />
+        <div className="flex items-center justify-between mb-4 md:mb-6 sticky top-0 bg-background/95 backdrop-blur-sm z-10 py-3 md:py-4 -mx-3 md:-mx-0 px-3 md:px-0">
+          <div className="flex items-center gap-2 md:gap-3">
+            <div className="h-10 w-10 md:h-12 md:w-12 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+              <Sparkles className="h-5 w-5 md:h-6 md:w-6 text-primary" />
             </div>
-            <div>
-              <h1 className="text-2xl font-heading font-bold">Flashcard Feed</h1>
-              <p className="text-sm text-muted-foreground">
-                {cards.length} cards • Scroll to learn more
+            <div className="min-w-0">
+              <h1 className="text-xl md:text-2xl font-heading font-bold truncate">Flashcard Feed</h1>
+              <p className="text-xs md:text-sm text-muted-foreground">
+                {cards.length} cards
               </p>
             </div>
           </div>
@@ -229,7 +234,7 @@ export default function FeedPage() {
         ) : (
           <>
             {/* Flashcard Feed */}
-            <div className="space-y-6">
+            <div className="space-y-4 md:space-y-6">
               {cards.map((card, index) => {
                 const isFlipped = flippedCards.has(card.id)
                 const isMastered = masteredCards.has(card.id)
@@ -243,7 +248,7 @@ export default function FeedPage() {
                         : 'border-primary/20 hover:border-primary/40'
                     }`}
                   >
-                    <CardContent className="p-6">
+                    <CardContent className="p-4 md:p-6">
                       {/* Card Header */}
                       <div className="flex items-start justify-between mb-4">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -278,7 +283,7 @@ export default function FeedPage() {
 
                       {/* Question */}
                       <div className="mb-4">
-                        <p className="text-lg md:text-xl font-medium leading-relaxed">
+                        <p className="text-base md:text-lg lg:text-xl font-medium leading-relaxed">
                           {card.question}
                         </p>
                       </div>
@@ -295,54 +300,59 @@ export default function FeedPage() {
                             {card.answer}
                           </p>
                           {card.source && (
-                            <p className="text-xs text-muted-foreground mt-3 pt-3 border-t border-border">
-                              Source: Chunk {card.chunk_index} • {card.source}
+                            <p className="text-xs text-muted-foreground mt-3 pt-3 border-t border-border break-words overflow-hidden">
+                              Source: Chunk {card.chunk_index} • <span className="break-all">{card.source}</span>
                             </p>
                           )}
                         </div>
                       )}
 
                       {/* Actions */}
-                      <div className="flex items-center gap-2 mt-4">
+                      <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2 mt-4">
                         <Button
                           variant="outline"
                           size="sm"
                           onClick={() => toggleFlip(card.id)}
-                          className="flex-1"
+                          className="flex-1 w-full md:w-auto"
                         >
                           {isFlipped ? (
                             <>
                               <EyeOff className="h-4 w-4 mr-2" />
-                              Hide Answer
+                              <span className="hidden sm:inline">Hide Answer</span>
+                              <span className="sm:hidden">Hide</span>
                             </>
                           ) : (
                             <>
                               <Eye className="h-4 w-4 mr-2" />
-                              Reveal Answer
+                              <span className="hidden sm:inline">Reveal Answer</span>
+                              <span className="sm:hidden">Reveal</span>
                             </>
                           )}
                         </Button>
 
                         {isFlipped && (
-                          <>
+                          <div className="flex gap-2 w-full md:w-auto">
                             <Button
                               size="sm"
                               onClick={() => markMastered(card.id, true)}
                               disabled={isMastered}
-                              className="bg-chart-2 hover:bg-chart-2/90 text-white"
+                              className="bg-chart-2 hover:bg-chart-2/90 text-white flex-1 md:flex-initial"
                             >
-                              <CheckCircle2 className="h-4 w-4 mr-2" />
-                              Got It
+                              <CheckCircle2 className="h-4 w-4 mr-1 md:mr-2" />
+                              <span className="hidden sm:inline">Got It</span>
+                              <span className="sm:hidden">✓</span>
                             </Button>
                             <Button
                               size="sm"
                               variant="destructive"
                               onClick={() => markMastered(card.id, false)}
+                              className="flex-1 md:flex-initial"
                             >
-                              <XCircle className="h-4 w-4 mr-2" />
-                              Review
+                              <XCircle className="h-4 w-4 mr-1 md:mr-2" />
+                              <span className="hidden sm:inline">Review</span>
+                              <span className="sm:hidden">✗</span>
                             </Button>
-                          </>
+                          </div>
                         )}
                       </div>
                     </CardContent>

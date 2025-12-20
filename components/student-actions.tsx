@@ -24,7 +24,7 @@ export function StudentActions() {
       description: "Access study materials",
       icon: BookOpen,
       isPrimary: false,
-      href: "/notes",
+      href: "/upload-notes",
     },
     {
       title: "Practice Flashcards",

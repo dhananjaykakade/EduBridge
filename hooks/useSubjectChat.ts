@@ -51,12 +51,14 @@ export function useSubjectChat({
   subject,
   userId,
   userRole,
-  userName
+  userName,
+  studentId // Optional: for teachers viewing a specific student's chat
 }: {
   subject: string
   userId: string
   userRole: User['role']
   userName: string
+  studentId?: string
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -74,12 +76,18 @@ export function useSubjectChat({
         setIsLoading(true)
         setError(null)
         
-        // First, get messages
+        // Determine which user's messages to show
+        // If studentId is provided (teacher viewing student), show that student's messages
+        // Otherwise show current user's messages
+        const targetUserId = studentId || userId
+        
+        // Get ALL messages in this subject where the target user is involved
+        // This includes: messages sent by user, messages sent TO user, and AI responses
         const { data: messagesData, error: messagesError } = await supabase
           .from("messages")
           .select("*")
           .eq("subject", subject)
-          .or(`sender_id.eq.${userId},receiver_id.eq.${userId},receiver_id.is.null`)
+          .or(`sender_id.eq.${targetUserId},receiver_id.eq.${targetUserId}`)
           .order("created_at", { ascending: true })
 
         if (messagesError) {
@@ -150,30 +158,35 @@ export function useSubjectChat({
     }
 
     loadMessages()
-  }, [subject, userId])
+  }, [subject, userId, studentId])
 
   // Subscribe to realtime updates
   useEffect(() => {
     if (!subject || !userId) return
     
+    const targetUserId = studentId || userId
+    
     const channel = supabase
-      .channel(`messages-${subject}-${userId}`)
+      .channel(`messages-${subject}-${targetUserId}`)
       .on(
         "postgres_changes",
         { 
           event: "INSERT", 
           schema: "public", 
-          table: "messages", 
-          filter: `subject=eq.${subject}` 
+          table: "messages",
+          filter: `subject=eq.${subject}`
         },
         async (payload) => {
-          // Only process messages that are relevant to this user
-          const message = payload.new as ChatMessage;
-          const isRelevant = message.sender_id === userId || 
-                           message.receiver_id === userId || 
-                           message.receiver_id === null; // Public messages
+          const newMsg = payload.new as ChatMessage
           
-          if (!isRelevant) return;
+          // Only show messages relevant to this conversation
+          // Include if: sent by target user, sent TO target user, or is AI response for target user
+          const isRelevant = 
+            newMsg.sender_id === targetUserId || 
+            newMsg.receiver_id === targetUserId ||
+            (newMsg.is_from_ai && newMsg.sender_id === targetUserId)
+          
+          if (!isRelevant) return
           
           // Fetch sender details via API (bypasses RLS)
           const response = await fetch('/api/users/names', {
@@ -241,11 +254,14 @@ export function useSubjectChat({
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [subject, userId])
+  }, [subject, userId, studentId])
 
   // Send a message (student/teacher)
   const sendMessage = useCallback(async (content: string, receiverId?: string, askAI = true) => {
     if (!content.trim()) return
+    
+    // Auto-set receiver: if teacher viewing student chat, set receiver to that student
+    const finalReceiverId = receiverId || studentId || null
     
     try {
       const { data, error } = await supabase
@@ -253,15 +269,12 @@ export function useSubjectChat({
         .insert([{
           subject,
           sender_id: userId,
-          receiver_id: receiverId || null,
+          receiver_id: finalReceiverId,
           content: content.trim(),
           is_from_ai: false,
           message_type: 'text'
         }])
-        .select(`
-          *,
-          sender:users!sender_id(full_name, role, anonymous_name)
-        `)
+        .select()
         .single()
 
       if (error) {
@@ -298,15 +311,12 @@ export function useSubjectChat({
               .from("messages")
               .insert([{
                 subject,
-                sender_id: userId || "ai", // Or use a system user ID for AI
+                sender_id: userId, // AI response is linked to the student who asked
                 content: rag.answer || "I couldn't find an answer to that question. Please try rephrasing or ask a teacher for help.",
                 is_from_ai: true,
                 message_type: 'text'
               }])
-              .select(`
-                *,
-                sender:users!sender_id(full_name, role, anonymous_name)
-              `)
+              .select()
               .single()
 
             // AI response will be handled by realtime subscription
@@ -335,7 +345,7 @@ export function useSubjectChat({
       setError('Failed to send message')
       console.error("Error sending message:", err)
     }
-  }, [subject, userId, userRole, userName])
+  }, [subject, userId, userRole, studentId])
 
   // Teacher verifies/corrects message
   const verifyMessage = useCallback(async (messageId: string, verified: boolean, correctedText?: string) => {
@@ -347,9 +357,7 @@ export function useSubjectChat({
             return {
               ...m,
               verified,
-              content: correctedText?.trim() || m.content,
               corrected_text: correctedText?.trim() || m.corrected_text,
-              updated_at: new Date().toISOString(),
             }
           }
           return m
@@ -358,12 +366,10 @@ export function useSubjectChat({
       
       const updateData: any = {
         verified,
-        updated_at: new Date().toISOString(),
       }
       
-      // If corrected text is provided, update the main content column
+      // If corrected text is provided, update it
       if (correctedText && correctedText.trim()) {
-        updateData.content = correctedText.trim()
         updateData.corrected_text = correctedText.trim()
       }
       

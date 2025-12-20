@@ -17,8 +17,12 @@ export const authStorage = {
     if (typeof window === 'undefined') return
     try {
       localStorage.setItem('auth_token', token)
+      // Also set in cookie for middleware access
+      if (typeof document !== 'undefined') {
+        document.cookie = `auth_token=${token}; path=/; max-age=${7 * 24 * 60 * 60}; SameSite=Strict`
+      }
     } catch (error) {
-      console.warn('Failed to set auth token in localStorage:', error)
+      console.warn('Failed to set auth token:', error)
     }
   },
 
@@ -26,8 +30,12 @@ export const authStorage = {
     if (typeof window === 'undefined') return
     try {
       localStorage.removeItem('auth_token')
+      // Also remove cookie
+      if (typeof document !== 'undefined') {
+        document.cookie = 'auth_token=; path=/; max-age=0; SameSite=Strict'
+      }
     } catch (error) {
-      console.warn('Failed to remove auth token from localStorage:', error)
+      console.warn('Failed to remove auth token:', error)
     }
   },
 

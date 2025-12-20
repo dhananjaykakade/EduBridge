@@ -1,11 +1,11 @@
 "use client"
 import { useState, useRef, useEffect, useMemo, useCallback } from "react"
+import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Send, Bot, User, MessageCircle, Edit, Check, X, Loader2 } from "lucide-react"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Send, Bot, MessageCircle, Edit, Check, X, Loader2, ArrowLeft } from "lucide-react"
 import { useSubjectChat } from "@/hooks/useSubjectChat"
 import { useAuth } from "@/contexts/AuthContext"
 import { MarkdownMessage } from "@/components/markdown-message"
@@ -26,11 +26,14 @@ const formatTime = (timestamp: string | Date | undefined) => {
 
 interface SubjectChatProps {
   params: Promise<{ subject: string }>
+  searchParams: Promise<{ student?: string }>
 }
 
-export default function SubjectChat({ params }: SubjectChatProps) {
+export default function SubjectChat({ params, searchParams }: SubjectChatProps) {
   // Properly unwrap the params promise
+  const router = useRouter()
   const [resolvedParams, setResolvedParams] = useState<{ subject: string } | null>(null)
+  const [resolvedSearchParams, setResolvedSearchParams] = useState<{ student?: string } | null>(null)
   const [input, setInput] = useState("")
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [editContent, setEditContent] = useState("")
@@ -47,6 +50,16 @@ export default function SubjectChat({ params }: SubjectChatProps) {
     resolveParams()
   }, [params])
 
+  // Resolve searchParams
+  useEffect(() => {
+    async function resolveSearch() {
+      const resolved = await searchParams
+      console.log('Resolved searchParams:', resolved)
+      setResolvedSearchParams(resolved)
+    }
+    resolveSearch()
+  }, [searchParams])
+
   const { 
     messages, 
     sendMessage, 
@@ -57,7 +70,8 @@ export default function SubjectChat({ params }: SubjectChatProps) {
     subject: resolvedParams?.subject || "",
     userId: user?.id || "",
     userRole: user?.role || "student",
-    userName: user?.fullName || user?.anonymousName || "User"
+    userName: user?.fullName || user?.anonymousName || "User",
+    studentId: resolvedSearchParams?.student // For teachers viewing student chats
   })
 
   // Auto-scroll to bottom when new messages arrive
@@ -125,14 +139,23 @@ export default function SubjectChat({ params }: SubjectChatProps) {
   }
 
   return (
-    <div className="flex flex-col w-full h-[calc(100vh-4rem)] border rounded-lg bg-background shadow-sm">
+    <div className="flex flex-col w-full h-screen border-0 md:border rounded-none md:rounded-lg bg-background shadow-none md:shadow-sm">
       {/* Header */}
-      <div className="px-4 sm:px-6 py-3 border-b bg-background/95 backdrop-blur-md sticky top-0 z-10">
+      <div className="px-3 sm:px-4 md:px-6 py-2.5 sm:py-3 border-b bg-background/95 backdrop-blur-md sticky top-0 z-10">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 sm:gap-3">
-            <MessageCircle className="h-5 w-5 text-primary" />
-            <h1 className="text-lg sm:text-xl font-semibold">{resolvedParams.subject} Chat</h1>
-            <Badge variant="secondary" className="text-xs">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+            {/* Back button */}
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => router.back()}
+              className="h-8 w-8 sm:h-9 sm:w-9 shrink-0"
+            >
+              <ArrowLeft className="h-4 w-4 sm:h-5 sm:w-5" />
+            </Button>
+            <MessageCircle className="h-5 w-5 text-primary shrink-0" />
+            <h1 className="text-lg sm:text-xl font-semibold truncate">{resolvedParams.subject} Chat</h1>
+            <Badge variant="secondary" className="text-xs px-2 shrink-0">
               {user.role === 'teacher' ? 'Teacher' : 'Student'}
             </Badge>
           </div>
@@ -150,7 +173,7 @@ export default function SubjectChat({ params }: SubjectChatProps) {
           </div>
         )}
         
-        <div className="flex-1 overflow-y-auto px-3 sm:px-4 py-4 space-y-3">
+        <div className="flex-1 overflow-y-auto px-2 sm:px-3 md:px-4 py-3 sm:py-4 space-y-2 sm:space-y-3">
           {messages.length === 0 && !isLoading ? (
             <div className="text-center text-muted-foreground py-12">
               <MessageCircle className="h-12 w-12 mx-auto mb-3 opacity-20" />
@@ -174,12 +197,12 @@ export default function SubjectChat({ params }: SubjectChatProps) {
               return (
                 <div
                   key={message.id}
-                  className={`flex gap-2 ${isOwnMessage ? 'justify-end' : 'justify-start'} ${showAvatar ? 'mt-4' : 'mt-1'}`}
+                  className={`flex gap-1.5 sm:gap-2 ${isOwnMessage ? 'justify-end' : 'justify-start'} ${showAvatar ? 'mt-3 sm:mt-4' : 'mt-0.5 sm:mt-1'}`}
                 >
                   {/* Avatar for non-own messages */}
                   {!isOwnMessage && showAvatar && (
-                    <Avatar className="h-7 w-7 mt-0.5 flex-shrink-0">
-                      <AvatarFallback className="text-xs">
+                    <Avatar className="h-6 w-6 sm:h-7 sm:w-7 mt-0.5 flex-shrink-0">
+                      <AvatarFallback className="text-[10px] sm:text-xs">
                         {message.is_from_ai 
                           ? <Bot className="h-3.5 w-3.5" /> 
                           : message.sender_name?.charAt(0) || 'U'
@@ -189,14 +212,14 @@ export default function SubjectChat({ params }: SubjectChatProps) {
                   )}
                   
                   {/* Spacer for grouped messages */}
-                  {!isOwnMessage && !showAvatar && <div className="w-7 flex-shrink-0" />}
+                  {!isOwnMessage && !showAvatar && <div className="w-6 sm:w-7 flex-shrink-0" />}
                   
                   {/* Message Bubble */}
-                  <div className="flex flex-col max-w-[80%] sm:max-w-sm lg:max-w-md">
+                  <div className="flex flex-col max-w-[85%] sm:max-w-[80%] md:max-w-sm lg:max-w-md">
                     {/* Sender name and metadata */}
                     {showAvatar && (
-                      <div className="flex items-center gap-2 mb-1 px-1">
-                        <span className="text-xs font-medium text-muted-foreground">
+                      <div className="flex items-center gap-1.5 sm:gap-2 mb-0.5 sm:mb-1 px-0.5 sm:px-1">
+                        <span className="text-[10px] sm:text-xs font-medium text-muted-foreground">
                           {message.is_from_ai 
                             ? 'AI Assistant' 
                             : isOwnMessage 
@@ -252,7 +275,7 @@ export default function SubjectChat({ params }: SubjectChatProps) {
                     {/* Bubble Container with hover controls */}
                     <div className="group relative">
                       <div
-                        className={`px-4 py-2.5 rounded-2xl shadow-sm backdrop-blur-sm transition-all ${
+                        className={`px-2.5 sm:px-3 md:px-4 py-2 sm:py-2.5 rounded-2xl shadow-sm backdrop-blur-sm transition-all ${
                           isOwnMessage
                             ? 'bg-primary/90 text-primary-foreground'
                             : message.is_from_ai
@@ -284,16 +307,16 @@ export default function SubjectChat({ params }: SubjectChatProps) {
                             {message.is_from_ai ? (
                               <MarkdownMessage 
                                 content={message.corrected_text || message.content}
-                                className="leading-relaxed"
+                                className="leading-relaxed text-[13px] sm:text-sm"
                               />
                             ) : (
-                              <p className="text-sm whitespace-pre-wrap leading-relaxed">
+                              <p className="text-[13px] sm:text-sm whitespace-pre-wrap leading-relaxed">
                                 {message.corrected_text || message.content}
                               </p>
                             )}
                             
                             {/* Timestamp */}
-                            <span className="text-[10px] opacity-50 mt-1 block">
+                            <span className="text-[9px] sm:text-[10px] opacity-50 mt-0.5 sm:mt-1 block">
                               {formatTime((message as any).created_at)}
                             </span>
                           </>
@@ -382,8 +405,8 @@ export default function SubjectChat({ params }: SubjectChatProps) {
           <div ref={messagesEndRef} />
         </div>
 
-        <div className="p-3 sm:p-4 border-t bg-background/70 backdrop-blur-md">
-          <div className="flex items-center gap-2">
+        <div className="p-3 sm:p-4 md:p-5 border-t bg-background backdrop-blur-md">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <Input
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -394,13 +417,13 @@ export default function SubjectChat({ params }: SubjectChatProps) {
                   : `Ask a question about ${resolvedParams.subject}...`
               }
               disabled={isLoading}
-              className="rounded-full px-4 py-2 shadow-sm focus-visible:ring-2 focus-visible:ring-primary/50 border-muted-foreground/20"
+              className="rounded-full px-3 sm:px-4 py-2 sm:py-2.5 md:py-3 text-sm shadow-sm focus-visible:ring-2 focus-visible:ring-primary/50 border-muted-foreground/20"
             />
             <Button 
               onClick={handleSend} 
               disabled={!input.trim() || isLoading}
               size="icon"
-              className="rounded-full h-10 w-10 bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm flex-shrink-0"
+              className="rounded-full h-10 w-10 sm:h-11 sm:w-11 md:h-12 md:w-12 bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm flex-shrink-0"
             >
               {isLoading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

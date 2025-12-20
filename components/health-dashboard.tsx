@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, RefreshCw, CheckCircle, AlertTriangle, XCircle, Database, Server, Memory } from "lucide-react";
+import { Loader2, RefreshCw, CheckCircle, AlertTriangle, XCircle, Database, Server, Cpu } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface HealthStatus {

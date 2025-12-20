@@ -64,8 +64,44 @@ export default function NotesPage() {
   const [subject, setSubject] = useState("")
   const [description, setDescription] = useState("")
   const [file, setFile] = useState(null)
+  const [errors, setErrors] = useState({
+    noteTitle: "",
+    subject: "",
+    file: ""
+  })
 
   const subjects = ["All", "Mathematics", "Physics", "Chemistry", "Biology", "Computer Science"]
+
+  // Validation function
+  const validateForm = () => {
+    const newErrors = {
+      noteTitle: "",
+      subject: "",
+      file: ""
+    }
+
+    // Title validation
+    if (!noteTitle.trim()) {
+      newErrors.noteTitle = "Note title is required"
+    } else if (noteTitle.trim().length < 3) {
+      newErrors.noteTitle = "Title must be at least 3 characters long"
+    } else if (noteTitle.trim().length > 100) {
+      newErrors.noteTitle = "Title must be less than 100 characters"
+    }
+
+    // Subject validation
+    if (!subject) {
+      newErrors.subject = "Please select a subject"
+    }
+
+    // File validation
+    if (!file) {
+      newErrors.file = "Please select a file to upload"
+    }
+
+    setErrors(newErrors)
+    return !newErrors.noteTitle && !newErrors.subject && !newErrors.file
+  }
 
   // Fetch notes from API
   useEffect(() => {
@@ -162,15 +198,28 @@ console.log("Fetched token:", token)
   const handleFileChange = (e) => {
     const selectedFile = e.target.files?.[0]
     if (selectedFile) {
+      // Clear previous file error
+      setErrors(prev => ({ ...prev, file: "" }))
+
+      // Validate file type
+      const allowedTypes = ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'text/plain']
+      if (!allowedTypes.includes(selectedFile.type)) {
+        setErrors(prev => ({ ...prev, file: "Please upload a PDF, DOC, DOCX, or TXT file" }))
+        toast.error("Invalid file type. Please upload PDF, DOC, DOCX, or TXT files only")
+        return
+      }
+
       // Check file size (max 10MB)
-      if (selectedFile.size > 10 * 1024 * 1024) {
+      const maxSize = 10 * 1024 * 1024 // 10MB in bytes
+      if (selectedFile.size > maxSize) {
+        setErrors(prev => ({ ...prev, file: "File size must be less than 10MB" }))
         toast.error("File size must be less than 10MB")
         return
       }
       
       setFile(selectedFile)
       
-      // Create a preview for images
+      // Create a preview for images (if accidentally uploaded)
       if (selectedFile.type.startsWith('image/')) {
         const reader = new FileReader()
         reader.onload = (e) => setFilePreview(e.target.result)
@@ -183,15 +232,20 @@ console.log("Fetched token:", token)
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    
+    // Validate form
+    if (!validateForm()) {
+      toast.error("Please fix the errors in the form")
+      return
+    }
+
     setUploading(true)
     setSuccess(false)
 
     try {
       if (!user || !token) {
-        throw new Error("Please login to upload notes")
-      }
-      if (!file) {
-        throw new Error("Please select a file to upload")
+        toast.error("Please login to upload notes")
+        return
       }
 
       // Upload to Cloudinary
@@ -235,6 +289,7 @@ console.log("Fetched token:", token)
       setDescription("")
       setFile(null)
       setFilePreview(null)
+      setErrors({ noteTitle: "", subject: "", file: "" })
       
       toast.success("Notes uploaded successfully!")
       
@@ -560,10 +615,15 @@ console.log("Fetched token:", token)
                       id="noteTitle"
                       placeholder="e.g., Calculus Fundamentals"
                       value={noteTitle}
-                      onChange={(e) => setNoteTitle(e.target.value)}
-                      required
-                      className="mt-1"
+                      onChange={(e) => {
+                        setNoteTitle(e.target.value)
+                        setErrors(prev => ({ ...prev, noteTitle: "" }))
+                      }}
+                      className={`mt-1 ${errors.noteTitle ? 'border-destructive focus-visible:ring-destructive' : ''}`}
                     />
+                    {errors.noteTitle && (
+                      <p className="text-sm text-destructive mt-1">{errors.noteTitle}</p>
+                    )}
                   </div>
 
                   {/* Subject */}
@@ -572,15 +632,20 @@ console.log("Fetched token:", token)
                     <select
                       id="subject"
                       value={subject}
-                      onChange={(e) => setSubject(e.target.value)}
-                      required
-                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 mt-1"
+                      onChange={(e) => {
+                        setSubject(e.target.value)
+                        setErrors(prev => ({ ...prev, subject: "" }))
+                      }}
+                      className={`flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 mt-1 ${errors.subject ? 'border-destructive focus-visible:ring-destructive' : ''}`}
                     >
                       <option value="">Select a subject</option>
                       {subjects.filter(s => s !== "All").map(subject => (
                         <option key={subject} value={subject}>{subject}</option>
                       ))}
                     </select>
+                    {errors.subject && (
+                      <p className="text-sm text-destructive mt-1">{errors.subject}</p>
+                    )}
                   </div>
 
                   {/* Description */}
@@ -603,13 +668,12 @@ console.log("Fetched token:", token)
                       Upload PDF or Document *
                     </Label>
                     
-                    <div className="border-2 border-dashed border-muted-foreground/25 rounded-lg p-6 text-center transition-colors hover:border-primary/50">
+                    <div className={`border-2 border-dashed rounded-lg p-6 text-center transition-colors hover:border-primary/50 ${errors.file ? 'border-destructive' : 'border-muted-foreground/25'}`}>
                       <input
                         type="file"
                         id="file"
                         accept=".pdf,.doc,.docx,.txt"
                         onChange={handleFileChange}
-                        required
                         className="hidden"
                       />
                       
@@ -645,6 +709,9 @@ console.log("Fetched token:", token)
                         </label>
                       )}
                     </div>
+                    {errors.file && (
+                      <p className="text-sm text-destructive mt-2">{errors.file}</p>
+                    )}
                   </div>
 
                   {/* Submit */}

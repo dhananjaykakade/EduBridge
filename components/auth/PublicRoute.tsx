@@ -32,15 +32,7 @@ export const PublicRoute: React.FC<PublicRouteProps> = ({
     }
   }, [loading, isAuthenticated, user, redirectIfAuthenticated, redirectTo, router])
 
-  // Show loading while we're determining auth state
-  // if (loading) {
-  //   return <FullScreenEducationalLoader message="Checking authentication..." />
-  // }
-
-  // If authenticated and should redirect, return null (will redirect in useEffect)
-  if (isAuthenticated && user && redirectIfAuthenticated) {
-    return <FullScreenEducationalLoader message="Redirecting to your dashboard..." />
-  }
-
+  // Don't show any loading states - let the page render immediately
+  // If user is authenticated, the useEffect will redirect
   return <>{children}</>
 }
