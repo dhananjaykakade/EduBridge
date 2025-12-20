@@ -1,0 +1,46 @@
+version: '3.8'
+
+services:
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: edubridge-qdrant
+    ports:
+      - "9333:6333"  # REST API (mapped to 9333 to avoid conflicts)
+      - "9334:6334"  # gRPC API (mapped to 9334 to avoid conflicts)
+    volumes:
+      - qdrant_storage:/qdrant/storage
+    environment:
+      - QDRANT_LOG_LEVEL=INFO
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:6333/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Optional: Redis for caching (if needed for production)
+  redis:
+    image: redis:7-alpine
+    container_name: edubridge-redis
+    ports:
+      - "9379:6379"  # Redis port (mapped to 9379 to avoid conflicts)
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  qdrant_storage:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  default:
+    name: edubridge-network

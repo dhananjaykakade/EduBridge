@@ -1,0 +1,404 @@
+# ==============================================================================
+# EduBridge CI/CD Deployment Workflow
+# ==============================================================================
+# This workflow handles automated testing, building, and deployment
+# Integrates with: Jenkins, SonarQube, Nexus, Docker Registry
+# ==============================================================================
+
+name: Deploy EduBridge
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - 'release/**'
+  pull_request:
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Deployment environment'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - development
+          - staging
+          - production
+
+env:
+  NODE_VERSION: '20'
+  PYTHON_VERSION: '3.11'
+  DOCKER_REGISTRY: 'your-nexus-registry.com'
+  SONAR_HOST_URL: 'https://sonarqube.your-domain.com'
+  NEXUS_URL: 'https://nexus.your-domain.com'
+  APP_NAME: 'edubridge'
+
+jobs:
+  # ============================================================================
+  # Code Quality Analysis with SonarQube
+  # ============================================================================
+  sonarqube-analysis:
+    name: SonarQube Code Quality Scan
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Full history for SonarQube
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Install pnpm
+        run: npm install -g pnpm@9
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run ESLint
+        run: pnpm lint --format json --output-file eslint-report.json || true
+
+      - name: Run TypeScript Compiler
+        run: pnpm tsc --noEmit --skipLibCheck || true
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Python Dependencies
+        run: |
+          cd pythonApi
+          pip install -r requirements.txt
+          pip install pylint pytest pytest-cov
+
+      - name: Run Pylint
+        run: |
+          cd pythonApi
+          pylint app/ --output-format=json > ../pylint-report.json || true
+
+      - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@master
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ env.SONAR_HOST_URL }}
+        with:
+          args: >
+            -Dsonar.projectKey=edubridge
+            -Dsonar.projectName=EduBridge
+            -Dsonar.sources=app,components,lib,pythonApi/app
+            -Dsonar.tests=__tests__,pythonApi/tests
+            -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info
+            -Dsonar.python.coverage.reportPaths=pythonApi/coverage.xml
+            -Dsonar.eslint.reportPaths=eslint-report.json
+            -Dsonar.python.pylint.reportPaths=pylint-report.json
+
+      - name: SonarQube Quality Gate Check
+        uses: SonarSource/sonarqube-quality-gate-action@master
+        timeout-minutes: 5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  # ============================================================================
+  # Frontend Build and Test
+  # ============================================================================
+  build-frontend:
+    name: Build Next.js Frontend
+    runs-on: ubuntu-latest
+    needs: sonarqube-analysis
+    
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Install pnpm
+        run: npm install -g pnpm@9
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Create Environment File
+        run: |
+          cat > .env.local << EOF
+          NEXT_PUBLIC_SUPABASE_URL=${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY=${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          JWT_SECRET=${{ secrets.JWT_SECRET }}
+          EOF
+
+      - name: Run Type Check
+        run: pnpm tsc --noEmit --skipLibCheck
+
+      - name: Run Linter
+        run: pnpm lint
+
+      - name: Build Application
+        run: pnpm build
+        env:
+          NODE_ENV: production
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-build
+          path: |
+            .next/
+            public/
+            package.json
+          retention-days: 7
+
+  # ============================================================================
+  # Python RAG API Build and Test
+  # ============================================================================
+  build-python-api:
+    name: Build Python RAG API
+    runs-on: ubuntu-latest
+    needs: sonarqube-analysis
+    
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install Dependencies
+        run: |
+          cd pythonApi
+          pip install -r requirements.txt
+          pip install pytest pytest-cov
+
+      - name: Create Environment File
+        run: |
+          cd pythonApi
+          cat > .env << EOF
+          GROQ_API_KEY=${{ secrets.GROQ_API_KEY }}
+          QDRANT_HOST=localhost
+          QDRANT_PORT=6333
+          EOF
+
+      - name: Run Tests
+        run: |
+          cd pythonApi
+          python -m pytest tests/ -v --cov=app --cov-report=xml || true
+
+      - name: Upload Coverage to SonarQube
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-coverage
+          path: pythonApi/coverage.xml
+          retention-days: 7
+
+  # ============================================================================
+  # Docker Image Build and Push to Nexus
+  # ============================================================================
+  build-docker-images:
+    name: Build and Push Docker Images
+    runs-on: ubuntu-latest
+    needs: [build-frontend, build-python-api]
+    
+    strategy:
+      matrix:
+        service: [frontend, rag-api]
+    
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Nexus Docker Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.DOCKER_REGISTRY }}
+          username: ${{ secrets.NEXUS_USERNAME }}
+          password: ${{ secrets.NEXUS_PASSWORD }}
+
+      - name: Extract Metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.DOCKER_REGISTRY }}/${{ env.APP_NAME }}-${{ matrix.service }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix={{branch}}-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and Push Frontend Image
+        if: matrix.service == 'frontend'
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=registry,ref=${{ env.DOCKER_REGISTRY }}/${{ env.APP_NAME }}-frontend:buildcache
+          cache-to: type=registry,ref=${{ env.DOCKER_REGISTRY }}/${{ env.APP_NAME }}-frontend:buildcache,mode=max
+          build-args: |
+            NODE_ENV=production
+            NEXT_PUBLIC_SUPABASE_URL=${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+            NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - name: Build and Push RAG API Image
+        if: matrix.service == 'rag-api'
+        uses: docker/build-push-action@v5
+        with:
+          context: ./pythonApi
+          file: ./pythonApi/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=registry,ref=${{ env.DOCKER_REGISTRY }}/${{ env.APP_NAME }}-rag-api:buildcache
+          cache-to: type=registry,ref=${{ env.DOCKER_REGISTRY }}/${{ env.APP_NAME }}-rag-api:buildcache,mode=max
+
+  # ============================================================================
+  # Deploy to Environment
+  # ============================================================================
+  deploy:
+    name: Deploy to ${{ github.event.inputs.environment || 'staging' }}
+    runs-on: ubuntu-latest
+    needs: build-docker-images
+    environment:
+      name: ${{ github.event.inputs.environment || 'staging' }}
+      url: https://${{ github.event.inputs.environment || 'staging' }}.edubridge.com
+    
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup SSH
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Add Server to Known Hosts
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H ${{ secrets.SERVER_HOST }} >> ~/.ssh/known_hosts
+
+      - name: Deploy to Server
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          ENVIRONMENT: ${{ github.event.inputs.environment || 'staging' }}
+        run: |
+          ssh $SERVER_USER@$SERVER_HOST << 'EOF'
+            cd /opt/edubridge/$ENVIRONMENT
+            
+            # Pull latest images from Nexus
+            docker login ${{ env.DOCKER_REGISTRY }} -u ${{ secrets.NEXUS_USERNAME }} -p ${{ secrets.NEXUS_PASSWORD }}
+            docker-compose pull
+            
+            # Stop and remove old containers
+            docker-compose down
+            
+            # Start new containers
+            docker-compose up -d
+            
+            # Health check
+            sleep 30
+            curl -f http://localhost:3000/api/health || exit 1
+            curl -f http://localhost:8000/health || exit 1
+            
+            # Cleanup old images
+            docker image prune -f
+          EOF
+
+      - name: Run Database Migrations
+        if: github.ref == 'refs/heads/main'
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+        run: |
+          ssh $SERVER_USER@$SERVER_HOST << 'EOF'
+            cd /opt/edubridge/production
+            docker-compose exec -T postgres psql -U edubridge -d edubridge_db -f /scripts/02schema.sql
+          EOF
+
+      - name: Verify Deployment
+        run: |
+          sleep 10
+          curl -f https://${{ github.event.inputs.environment || 'staging' }}.edubridge.com/api/health
+          curl -f https://api.${{ github.event.inputs.environment || 'staging' }}.edubridge.com/health
+
+      - name: Notify Deployment Success
+        if: success()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            github.rest.repos.createDeploymentStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              deployment_id: context.payload.deployment.id,
+              state: 'success',
+              environment_url: 'https://${{ github.event.inputs.environment || 'staging' }}.edubridge.com',
+              description: 'Deployment completed successfully'
+            })
+
+      - name: Notify Deployment Failure
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            github.rest.repos.createDeploymentStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              deployment_id: context.payload.deployment.id,
+              state: 'failure',
+              description: 'Deployment failed'
+            })
+
+  # ============================================================================
+  # Rollback on Failure
+  # ============================================================================
+  rollback:
+    name: Rollback on Failure
+    runs-on: ubuntu-latest
+    needs: deploy
+    if: failure()
+    
+    steps:
+      - name: Setup SSH
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Rollback to Previous Version
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          ENVIRONMENT: ${{ github.event.inputs.environment || 'staging' }}
+        run: |
+          ssh $SERVER_USER@$SERVER_HOST << 'EOF'
+            cd /opt/edubridge/$ENVIRONMENT
+            
+            # Rollback to previous version
+            docker-compose down
+            docker tag ${{ env.DOCKER_REGISTRY }}/${{ env.APP_NAME }}-frontend:previous ${{ env.DOCKER_REGISTRY }}/${{ env.APP_NAME }}-frontend:latest
+            docker tag ${{ env.DOCKER_REGISTRY }}/${{ env.APP_NAME }}-rag-api:previous ${{ env.DOCKER_REGISTRY }}/${{ env.APP_NAME }}-rag-api:latest
+            docker-compose up -d
+            
+            echo "Rollback completed successfully"
+          EOF
